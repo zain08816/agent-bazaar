@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agent-bazaar-merchant"
+version = "0.1.0"
+description = "Merchant agent for Agent Bazaar negotiations"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+  "agent-bazaar-protocol",
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent_bazaar_merchant"]
+
+[tool.uv.sources]
+agent-bazaar-protocol = { path = "../protocol" }
