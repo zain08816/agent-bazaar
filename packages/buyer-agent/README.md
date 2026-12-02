@@ -1,1 +1,3 @@
-# Placeholder — Phase 1: A2A buyer client + mandate parser
+# buyer-agent
+
+Rule-based buyer that opens parallel negotiations and selects the lowest mandate-compliant deal.

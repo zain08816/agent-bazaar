@@ -15,5 +15,6 @@ venv/
 .DS_Store
 *.log
 node_modules/
+apps/web/dist/
 .idea/
 .vscode/

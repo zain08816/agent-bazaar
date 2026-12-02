@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-bazaar:negotiation:v1:deal-record",
+  "title": "DealRecord",
+  "type": "object",
+  "required": [
+    "schema",
+    "sessionId",
+    "contextId",
+    "acceptedActId",
+    "terms",
+    "parties",
+    "transcriptHash",
+    "recordHash"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "urn:agent-bazaar:negotiation:v1:deal-record"
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "contextId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "acceptedActId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "terms": {
+      "$ref": "goods-terms.schema.json"
+    },
+    "parties": {
+      "type": "object",
+      "required": ["buyer", "merchant"],
+      "additionalProperties": false,
+      "properties": {
+        "buyer": {
+          "type": "object",
+          "required": ["agentId"],
+          "additionalProperties": false,
+          "properties": {
+            "agentId": { "type": "string", "minLength": 1 },
+            "endpoint": { "type": "string" }
+          }
+        },
+        "merchant": {
+          "type": "object",
+          "required": ["agentId"],
+          "additionalProperties": false,
+          "properties": {
+            "agentId": { "type": "string", "minLength": 1 },
+            "endpoint": { "type": "string" }
+          }
+        }
+      }
+    },
+    "transcriptHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "recordHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}
