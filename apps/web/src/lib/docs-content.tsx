@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Callout, CodeTabs } from "../components/DocWidgets";
+import { Callout, CodeBlock, CodeTabs } from "../components/DocWidgets";
 
 export type DocId =
   | "overview"
@@ -116,16 +116,25 @@ const docs: DocPage[] = [
         <CodeTabs
           tabs={[
             {
+              label: "curl",
+              code: `curl -s http://127.0.0.1:8080/v1/health`,
+            },
+            {
               label: "Go",
               code: `go run ./cmd/agentpay serve
 # listening on :8080`,
             },
             {
-              label: "CLI demo",
-              code: `go run ./cmd/agentpay demo --scenario within-mandate
-go run ./cmd/agentpay demo --scenario needs-approval --approve --json`,
+              label: "TypeScript",
+              code: `await fetch('/v1/health').then((r) => r.json());
+// { ok: true, service: "agentpay" }`,
             },
           ]}
+          response={`{
+  "ok": true,
+  "service": "agentpay",
+  "time": "2026-12-19T12:00:00Z"
+}`}
         />
         <h2 className="mt-8 text-[1.15rem] font-semibold">2. Create a negotiation</h2>
         <CodeTabs
@@ -134,25 +143,46 @@ go run ./cmd/agentpay demo --scenario needs-approval --approve --json`,
               label: "curl",
               code: `curl -s -X POST http://127.0.0.1:8080/v1/negotiations \\
   -H 'Content-Type: application/json' \\
-  -d '{"scenarioId":"within-mandate","autoRun":true}' | jq '{status,payment:.payment.token,receipt:.receipt.receiptHash}'`,
+  -d '{
+    "scenarioId": "within-mandate",
+    "autoRun": true
+  }'`,
             },
             {
               label: "Go",
               code: `eng := engine.New()
 n, err := eng.Demo(engine.ScenarioWithinMandate, true)
-// n.Payment.Token, n.Receipt.ReceiptHash`,
+if err != nil {
+  log.Fatal(err)
+}
+fmt.Println(n.Payment.Token, n.Receipt.ReceiptHash)`,
             },
             {
               label: "TypeScript",
               code: `const n = await fetch('/v1/negotiations', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ scenarioId: 'within-mandate', autoRun: true }),
-}).then(r => r.json());
+  body: JSON.stringify({
+    scenarioId: 'within-mandate',
+    autoRun: true,
+  }),
+}).then((r) => r.json());
 
 console.log(n.payment.token, n.receipt.receiptHash);`,
             },
           ]}
+          response={`{
+  "status": "completed",
+  "payment": {
+    "token": "ap_tok_9f2c1a…",
+    "amountCents": 7400,
+    "singleUse": true
+  },
+  "receipt": {
+    "receiptHash": "87ed26bee26b…",
+    "dealHash": "a1c3f0…"
+  }
+}`}
         />
         <h2 className="mt-8 text-[1.15rem] font-semibold">3. Verify the receipt</h2>
         <CodeTabs
@@ -161,7 +191,17 @@ console.log(n.payment.token, n.receipt.receiptHash);`,
               label: "curl",
               code: `curl -s -X POST http://127.0.0.1:8080/v1/receipts/verify \\
   -H 'Content-Type: application/json' \\
-  -d "{\\"receipt\\": $(curl -s -X POST http://127.0.0.1:8080/v1/negotiations -H 'Content-Type: application/json' -d '{\\"scenarioId\\":\\"within-mandate\\",\\"autoRun\\":true}' | jq .receipt)}"`,
+  -d '{
+    "receipt": { "...": "paste receipt object from step 2" }
+  }'`,
+            },
+            {
+              label: "Go",
+              code: `ok, computed, err := agentpay.VerifyReceipt(n.Receipt)
+if err != nil {
+  log.Fatal(err)
+}
+fmt.Println(ok, computed)`,
             },
             {
               label: "TypeScript",
@@ -169,10 +209,17 @@ console.log(n.payment.token, n.receipt.receiptHash);`,
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ receipt: n.receipt }),
-}).then(r => r.json());
-// { valid: true, computedHash: '…' }`,
+}).then((r) => r.json());
+
+console.log(res.valid, res.computedHash);`,
             },
           ]}
+          response={`{
+  "valid": true,
+  "receiptHash": "87ed26bee26b…",
+  "computedHash": "87ed26bee26b…",
+  "verifiedAt": "2026-12-19T12:00:01Z"
+}`}
         />
         <Callout>
           Open the Live Demo at <code className="font-mono text-[12px]">/demo</code> for step-by-step
@@ -189,16 +236,20 @@ console.log(n.payment.token, n.receipt.receiptHash);`,
     body: (
       <>
         <h2 className="text-[1.15rem] font-semibold">Backend</h2>
-        <pre className="overflow-x-auto rounded-[6px] bg-code p-4 font-mono text-[12px] text-[#d7dde3]">{`go test ./...
+        <CodeBlock
+          code={`go test ./...
 go vet ./...
 go build -o agentpay ./cmd/agentpay
-./agentpay serve --addr :8080`}</pre>
+./agentpay serve --addr :8080`}
+        />
         <h2 className="mt-8 text-[1.15rem] font-semibold">Web app</h2>
-        <pre className="overflow-x-auto rounded-[6px] bg-code p-4 font-mono text-[12px] text-[#d7dde3]">{`cd apps/web
+        <CodeBlock
+          code={`cd apps/web
 npm install
 npm run dev          # proxies /v1 → :8080
 npm run build
-tsc --noEmit`}</pre>
+npx tsc --noEmit`}
+        />
         <p className="text-muted">
           Serve the built SPA from the Go binary with{" "}
           <code className="font-mono text-[12px]">agentpay serve --static apps/web/dist</code>.
@@ -220,7 +271,8 @@ tsc --noEmit`}</pre>
     lede: "A mandate is the authority you give a buyer agent — hard caps that must never break, and a soft auto-approve threshold.",
     body: (
       <>
-        <pre className="overflow-x-auto rounded-[6px] bg-code p-4 font-mono text-[12px] text-[#d7dde3]">{`{
+        <CodeBlock
+          code={`{
   "sku": "WH-1000XM5",
   "maxUnitPriceCents": 8500,
   "autoApproveMaxCents": 8000,
@@ -230,7 +282,8 @@ tsc --noEmit`}</pre>
   "maxShippingDays": 7,
   "allowedAgentId": "buyer-demo-001",
   "expiresAt": "2026-12-31T00:00:00Z"
-}`}</pre>
+}`}
+        />
         <ul className="list-disc space-y-2 pl-5 text-muted">
           <li>
             <span className="text-ink">Hard max</span> — deals above{" "}
@@ -261,11 +314,13 @@ tsc --noEmit`}</pre>
           does not match, Agent Pay returns{" "}
           <code className="font-mono text-[12px]">AGENT_UNREGISTERED</code> before any offer is sent.
         </p>
-        <pre className="overflow-x-auto rounded-[6px] bg-code p-4 font-mono text-[12px] text-[#d7dde3]">{`{
+        <CodeBlock
+          code={`{
   "agentId": "buyer-demo-001",
   "name": "Demo Buyer",
   "role": "buyer"
-}`}</pre>
+}`}
+        />
       </>
     ),
   },
@@ -319,7 +374,8 @@ tsc --noEmit`}</pre>
     lede: "A simulated single-use credential bound to merchant, amount, SKU, and deal hash.",
     body: (
       <>
-        <pre className="overflow-x-auto rounded-[6px] bg-code p-4 font-mono text-[12px] text-[#d7dde3]">{`{
+        <CodeBlock
+          code={`{
   "token": "ap_tok_9f2c1a…",
   "dealHash": "a1c3…",
   "amountCents": 7400,
@@ -327,7 +383,8 @@ tsc --noEmit`}</pre>
   "merchantAgentId": "merchant-budget",
   "singleUse": true,
   "status": "settled"
-}`}</pre>
+}`}
+        />
         <Callout>These tokens never hit a real card network. They exist for demos and integration tests.</Callout>
       </>
     ),
@@ -383,7 +440,8 @@ tsc --noEmit`}</pre>
     lede: "Completed negotiations include a simulated payment.settled webhook payload on the negotiation object.",
     body: (
       <>
-        <pre className="overflow-x-auto rounded-[6px] bg-code p-4 font-mono text-[12px] text-[#d7dde3]">{`{
+        <CodeBlock
+          code={`{
   "type": "payment.settled",
   "data": {
     "negotiationId": "neg_…",
@@ -391,7 +449,8 @@ tsc --noEmit`}</pre>
     "receiptHash": "…",
     "amountCents": 7400
   }
-}`}</pre>
+}`}
+        />
       </>
     ),
   },

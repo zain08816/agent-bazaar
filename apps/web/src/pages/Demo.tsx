@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiUnavailableError,
   approveNegotiation,
   createNegotiation,
   declineNegotiation,
   fetchScenarios,
-  runNegotiation,
   stepNegotiation,
   verifyReceipt,
 } from "../lib/api";
@@ -32,6 +31,12 @@ const defaultMandate: Mandate = {
   allowedAgentId: "buyer-demo-001",
 };
 
+function stepDetail(step: Step): string | undefined {
+  if (!step.detail) return undefined;
+  if (step.detail.trim() === step.summary.trim()) return undefined;
+  return step.detail;
+}
+
 export function Demo() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [scenarioId, setScenarioId] = useState("within-mandate");
@@ -41,8 +46,15 @@ export function Demo() {
   const [tab, setTab] = useState<InspectorTab>("payload");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const [verifyResult, setVerifyResult] = useState<{ valid: boolean; hash: string } | null>(null);
   const [offline, setOffline] = useState(false);
+  const playTimer = useRef<number | null>(null);
+  const negotiationRef = useRef<Negotiation | null>(null);
+
+  useEffect(() => {
+    negotiationRef.current = negotiation;
+  }, [negotiation]);
 
   useEffect(() => {
     void (async () => {
@@ -62,16 +74,45 @@ export function Demo() {
     })();
   }, []);
 
+  useEffect(() => {
+    if (negotiation?.status === "approval_required") {
+      setTab("checks");
+      setPlaying(false);
+      if (playTimer.current) {
+        window.clearInterval(playTimer.current);
+        playTimer.current = null;
+      }
+    }
+  }, [negotiation?.status]);
+
+  useEffect(() => {
+    return () => {
+      if (playTimer.current) window.clearInterval(playTimer.current);
+    };
+  }, []);
+
   const activeStep: Step | undefined = useMemo(() => {
     if (!negotiation?.steps?.length) return undefined;
     const idx = Math.min(selectedStep, negotiation.steps.length - 1);
     return negotiation.steps[idx];
   }, [negotiation, selectedStep]);
 
-  const start = useCallback(async () => {
+  const applyNegotiation = useCallback((n: Negotiation) => {
+    setNegotiation(n);
+    setSelectedStep(Math.max(0, n.steps.length - 1));
+    if (n.status === "approval_required") setTab("checks");
+    if (n.status === "completed") setTab("receipt");
+  }, []);
+
+  const start = useCallback(async (): Promise<Negotiation | null> => {
     setBusy(true);
     setError(null);
     setVerifyResult(null);
+    setPlaying(false);
+    if (playTimer.current) {
+      window.clearInterval(playTimer.current);
+      playTimer.current = null;
+    }
     try {
       const n = await createNegotiation({
         scenarioId,
@@ -83,16 +124,19 @@ export function Demo() {
         },
         autoRun: false,
       });
-      setNegotiation(n);
-      setSelectedStep(Math.max(0, n.steps.length - 1));
+      applyNegotiation(n);
+      negotiationRef.current = n;
+      setTab("payload");
       setOffline(false);
+      return n;
     } catch (e) {
       setOffline(e instanceof ApiUnavailableError);
       setError(e instanceof Error ? e.message : "Failed to start");
+      return null;
     } finally {
       setBusy(false);
     }
-  }, [scenarioId, mandate]);
+  }, [scenarioId, mandate, applyNegotiation]);
 
   const onScenario = (id: string) => {
     setScenarioId(id);
@@ -100,37 +144,75 @@ export function Demo() {
     if (sc) setMandate({ ...defaultMandate, ...sc.mandate });
   };
 
-  const next = async () => {
-    if (!negotiation) return;
+  const next = useCallback(async () => {
+    const current = negotiationRef.current;
+    if (!current) return null;
+    if (
+      current.status === "approval_required" ||
+      current.status === "completed" ||
+      current.status === "rejected" ||
+      current.status === "declined"
+    ) {
+      setPlaying(false);
+      return current;
+    }
     setBusy(true);
     setError(null);
     try {
-      const n = await stepNegotiation(negotiation.id);
-      setNegotiation(n);
-      setSelectedStep(Math.max(0, n.steps.length - 1));
+      const n = await stepNegotiation(current.id);
+      applyNegotiation(n);
+      if (
+        n.status === "approval_required" ||
+        n.status === "completed" ||
+        n.status === "rejected" ||
+        n.status === "declined"
+      ) {
+        setPlaying(false);
+        if (playTimer.current) {
+          window.clearInterval(playTimer.current);
+          playTimer.current = null;
+        }
+      }
+      return n;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Step failed");
+      setPlaying(false);
+      if (playTimer.current) {
+        window.clearInterval(playTimer.current);
+        playTimer.current = null;
+      }
+      return null;
     } finally {
       setBusy(false);
     }
-  };
+  }, [applyNegotiation]);
+
+  const stopPlay = useCallback(() => {
+    setPlaying(false);
+    if (playTimer.current) {
+      window.clearInterval(playTimer.current);
+      playTimer.current = null;
+    }
+  }, []);
 
   const play = async () => {
-    if (!negotiation) {
-      await start();
+    if (playing) {
+      stopPlay();
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
-      const n = await runNegotiation(negotiation.id);
-      setNegotiation(n);
-      setSelectedStep(Math.max(0, n.steps.length - 1));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Run failed");
-    } finally {
-      setBusy(false);
+    let current = negotiationRef.current;
+    if (!current) {
+      current = await start();
     }
+    if (!current || current.status === "approval_required" || current.status === "completed") {
+      return;
+    }
+    setPlaying(true);
+    setError(null);
+    await next();
+    playTimer.current = window.setInterval(() => {
+      void next();
+    }, 450);
   };
 
   const approve = async () => {
@@ -138,8 +220,7 @@ export function Demo() {
     setBusy(true);
     try {
       const n = await approveNegotiation(negotiation.id);
-      setNegotiation(n);
-      setSelectedStep(Math.max(0, n.steps.length - 1));
+      applyNegotiation(n);
       setTab("receipt");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Approve failed");
@@ -153,8 +234,7 @@ export function Demo() {
     setBusy(true);
     try {
       const n = await declineNegotiation(negotiation.id);
-      setNegotiation(n);
-      setSelectedStep(Math.max(0, n.steps.length - 1));
+      applyNegotiation(n);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Decline failed");
     } finally {
@@ -190,6 +270,21 @@ export function Demo() {
     }
   };
 
+  const awaitingApproval = negotiation?.status === "approval_required";
+  const playLabel = playing ? "Pause" : awaitingApproval ? "Paused" : "Play";
+  const canPlay =
+    !busy &&
+    (!negotiation ||
+      (negotiation.status === "running" && !awaitingApproval));
+
+  const approvalMerchant =
+    negotiation?.steps?.find((s) => s.kind === "approval_required")?.merchantName ??
+    negotiation?.winnerMerchantId;
+  const approvalTerms =
+    negotiation?.steps?.find((s) => s.kind === "approval_required")?.terms ??
+    negotiation?.winnerTerms;
+  const approvalDetail = negotiation?.steps?.find((s) => s.kind === "approval_required")?.detail;
+
   return (
     <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6">
       <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -197,8 +292,8 @@ export function Demo() {
           <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">Live Demo</p>
           <h1 className="mt-1 text-[1.75rem] font-semibold tracking-tight">Negotiation workbench</h1>
           <p className="mt-1 max-w-2xl text-[14px] text-muted">
-            Driven by the Go engine over <code className="font-mono text-[12px]">/v1</code>. Step through
-            offers, policy checks, human consent, scoped tokens, and receipt verification.
+            Driven by the Go engine over <code className="font-mono text-[12px]">/v1</code>. Merchants
+            return binding shortlist quotes; only one winner is paid.
           </p>
         </div>
         {negotiation && (
@@ -225,7 +320,6 @@ export function Demo() {
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)_340px]">
-        {/* Left: scenarios + mandate */}
         <aside className="surface flex min-w-0 flex-col rounded-[6px]">
           <div className="border-b border-hairline px-4 py-3">
             <h2 className="text-[13px] font-semibold">Scenario presets</h2>
@@ -306,32 +400,40 @@ export function Demo() {
           </div>
         </aside>
 
-        {/* Center: timeline */}
         <section className="surface flex min-h-[420px] min-w-0 flex-col rounded-[6px] lg:min-h-[560px]">
           <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || (!canPlay && !playing)}
               onClick={() => void play()}
               className="inline-flex items-center gap-1.5 rounded-[5px] bg-ink px-3 py-1.5 text-[12px] font-medium text-canvas disabled:opacity-50"
             >
-              {negotiation?.status === "approval_required" ? (
+              {playing || awaitingApproval ? (
                 <Pause className="h-3.5 w-3.5" />
               ) : (
                 <Play className="h-3.5 w-3.5" />
               )}
-              Play
+              {playLabel}
             </button>
             <button
               type="button"
-              disabled={busy || !negotiation || negotiation.status === "approval_required"}
+              disabled={busy || !negotiation || awaitingApproval || playing}
               onClick={() => void next()}
               className="inline-flex items-center gap-1.5 rounded-[5px] border border-hairline bg-surface px-3 py-1.5 text-[12px] font-medium disabled:opacity-50"
             >
               <SkipForward className="h-3.5 w-3.5" />
               Next step
             </button>
-            {negotiation?.status === "approval_required" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void start()}
+              className="inline-flex items-center gap-1.5 rounded-[5px] border border-hairline bg-surface px-3 py-1.5 text-[12px] font-medium disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </button>
+            {awaitingApproval && (
               <>
                 <button
                   type="button"
@@ -370,13 +472,16 @@ export function Demo() {
               <ol className="space-y-2">
                 {negotiation.steps.map((step) => {
                   const active = step.index === activeStep?.index;
+                  const detail = stepDetail(step);
+                  const isShortlist = step.kind === "accept";
+                  const isWinner = step.kind === "select_winner";
                   return (
                     <li key={`${step.index}-${step.kind}`}>
                       <button
                         type="button"
                         onClick={() => {
                           setSelectedStep(step.index);
-                          if (step.checks?.length) setTab("checks");
+                          if (step.checks?.length || step.kind === "approval_required") setTab("checks");
                           else if (step.kind === "receipt" || step.kind === "payment_minted")
                             setTab("receipt");
                           else setTab("payload");
@@ -386,6 +491,7 @@ export function Demo() {
                           active
                             ? "border-ink bg-canvas"
                             : "border-transparent hover:border-hairline hover:bg-canvas/60",
+                          isWinner ? "border-accent/40 bg-accent-soft/40" : "",
                         ].join(" ")}
                       >
                         <div className="flex items-start gap-3">
@@ -400,12 +506,22 @@ export function Demo() {
                               {step.merchantName && (
                                 <span className="text-[11px] text-muted">· {step.merchantName}</span>
                               )}
+                              {isShortlist && (
+                                <span className="rounded-[4px] bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                                  shortlist
+                                </span>
+                              )}
+                              {isWinner && (
+                                <span className="rounded-[4px] bg-accent px-1.5 py-0.5 font-mono text-[10px] text-white">
+                                  paid winner
+                                </span>
+                              )}
                             </div>
                             <div className="mt-0.5 text-[13px] font-medium leading-snug">
                               {step.summary}
                             </div>
-                            {step.detail && (
-                              <div className="mt-1 text-[12px] leading-snug text-muted">{step.detail}</div>
+                            {detail && (
+                              <div className="mt-1 text-[12px] leading-snug text-muted">{detail}</div>
                             )}
                           </div>
                           {step.terms && (
@@ -422,7 +538,27 @@ export function Demo() {
             )}
           </div>
 
-          {negotiation?.plainEnglish && (
+          {awaitingApproval && approvalTerms && (
+            <div className="border-t border-amber/30 bg-amber-soft px-4 py-3 text-[13px] leading-relaxed text-ink">
+              <span className="font-mono text-[10px] uppercase tracking-wide text-amber">
+                Awaiting your approval
+              </span>
+              <p className="mt-1 font-medium">
+                Approve payment to {approvalMerchant} for{" "}
+                <span className="font-mono tabular">{formatMoney(approvalTerms.unitPriceCents)}</span>
+                {approvalTerms.warrantyMonths != null && (
+                  <> · {approvalTerms.warrantyMonths} mo warranty</>
+                )}
+                {approvalTerms.shippingDays != null && (
+                  <> · {approvalTerms.shippingDays}d shipping</>
+                )}
+                ?
+              </p>
+              {approvalDetail && <p className="mt-1 text-[12px] text-muted">{approvalDetail}</p>}
+            </div>
+          )}
+
+          {negotiation?.plainEnglish && !awaitingApproval && (
             <div className="border-t border-hairline bg-canvas px-4 py-3 text-[13px] leading-relaxed text-ink">
               <span className="font-mono text-[10px] uppercase tracking-wide text-muted">
                 What just happened
@@ -432,7 +568,6 @@ export function Demo() {
           )}
         </section>
 
-        {/* Right: inspector */}
         <aside className="surface flex min-h-[320px] min-w-0 flex-col rounded-[6px] lg:min-h-[560px]">
           <div className="flex border-b border-hairline">
             {(
@@ -460,7 +595,7 @@ export function Demo() {
 
           <div className="flex-1 overflow-auto p-3">
             {tab === "payload" && (
-              <pre className="overflow-x-auto rounded-[5px] bg-code p-3 font-mono text-[11px] leading-relaxed text-[#d7dde3]">
+              <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-[5px] bg-code p-3 font-mono text-[11px] leading-relaxed text-[#d7dde3]">
                 {JSON.stringify(
                   activeStep?.act ??
                     activeStep?.payload ??
@@ -474,13 +609,40 @@ export function Demo() {
 
             {tab === "checks" && (
               <div className="space-y-2">
+                {awaitingApproval && approvalTerms && (
+                  <div className="mb-3 rounded-[5px] border border-amber/40 bg-amber-soft px-3 py-2 text-[12px] text-ink">
+                    <div className="font-mono text-[10px] uppercase tracking-wide text-amber">
+                      Why approval is required
+                    </div>
+                    <p className="mt-1">
+                      <span className="font-mono tabular">
+                        {formatMoney(approvalTerms.unitPriceCents)}
+                      </span>{" "}
+                      &gt;{" "}
+                      <span className="font-mono tabular">
+                        {formatMoney(negotiation.mandate.autoApproveMaxCents)}
+                      </span>{" "}
+                      auto-approve cap, ≤{" "}
+                      <span className="font-mono tabular">
+                        {formatMoney(negotiation.mandate.maxUnitPriceCents)}
+                      </span>{" "}
+                      hard cap.
+                    </p>
+                  </div>
+                )}
                 {(activeStep?.checks?.length
                   ? activeStep.checks
-                  : negotiation?.steps?.flatMap((s) => s.checks ?? []).slice(-8)
+                  : negotiation?.steps
+                      ?.filter((s) => s.checks?.length)
+                      .flatMap((s) => s.checks ?? [])
+                      .slice(-8)
                 )?.length ? (
                   (activeStep?.checks?.length
                     ? activeStep.checks
-                    : negotiation!.steps.flatMap((s) => s.checks ?? []).slice(-8)
+                    : negotiation!.steps
+                        .filter((s) => s.checks?.length)
+                        .flatMap((s) => s.checks ?? [])
+                        .slice(-8)
                   ).map((c) => (
                     <div
                       key={`${c.rule}-${c.detail}`}
@@ -501,7 +663,9 @@ export function Demo() {
                     </div>
                   ))
                 ) : (
-                  <p className="text-[13px] text-muted">Policy checks appear after a mandate evaluation.</p>
+                  <p className="text-[13px] text-muted">
+                    Policy checks appear after a mandate evaluation.
+                  </p>
                 )}
               </div>
             )}
@@ -530,7 +694,11 @@ export function Demo() {
                     </div>
                   </div>
                 ) : (
-                  <p className="text-[13px] text-muted">Token appears after payment authorization.</p>
+                  <p className="text-[13px] text-muted">
+                    {awaitingApproval
+                      ? "Token mints after you Approve."
+                      : "Token appears after payment authorization."}
+                  </p>
                 )}
 
                 {negotiation?.receipt && (

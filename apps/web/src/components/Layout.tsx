@@ -12,14 +12,16 @@ export function Layout() {
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-40 border-b border-hairline bg-surface/90 backdrop-blur-sm">
-        <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-2.5 sm:px-6 md:flex-row md:items-center md:justify-between md:gap-4">
           <NavLink to="/" className="flex shrink-0 items-center gap-2.5 text-ink no-underline">
             <span className="inline-flex h-7 w-7 items-center justify-center rounded-[5px] bg-ink text-[11px] font-semibold tracking-wide text-canvas">
               AP
             </span>
-            <span className="text-[15px] font-semibold tracking-tight">Agent Pay</span>
+            <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight">
+              Agent Pay
+            </span>
           </NavLink>
-          <nav className="flex max-w-full flex-wrap items-center justify-end gap-1">
+          <nav className="flex items-center gap-1 overflow-x-auto pb-0.5 md:justify-end">
             {nav.map((item) => (
               <NavLink
                 key={item.to}
@@ -27,7 +29,7 @@ export function Layout() {
                 end={item.end}
                 className={({ isActive }) =>
                   [
-                    "rounded-[5px] px-2 py-1.5 text-[12px] font-medium whitespace-nowrap no-underline transition-colors sm:px-3 sm:text-[13px]",
+                    "shrink-0 whitespace-nowrap rounded-[5px] px-2.5 py-1.5 text-[12px] font-medium no-underline transition-colors sm:px-3 sm:text-[13px]",
                     isActive
                       ? "bg-ink text-canvas"
                       : "text-muted hover:bg-canvas hover:text-ink",

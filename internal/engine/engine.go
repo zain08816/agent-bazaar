@@ -596,7 +596,13 @@ func (e *Engine) plan(n *Negotiation) error {
 			Sequence:  1,
 			Sender:    agentpay.PartyBuyer,
 			Terms:     &buyerOffer,
-			Commentary: fmt.Sprintf("Opening offer at %s", agentpay.FormatMoney(openingPrice)),
+			Commentary: fmt.Sprintf(
+				"Opening bid vs list %s / floor %s · warranty ≥ %d mo · ship ≤ %d d",
+				agentpay.FormatMoney(persona.Policy.ListUnitPriceCents),
+				agentpay.FormatMoney(persona.Policy.FloorUnitPriceCents),
+				deref(buyerOffer.WarrantyMonths),
+				deref(buyerOffer.ShippingDays),
+			),
 		}
 		if err := session.Apply(offerAct); err != nil {
 			return err
@@ -634,7 +640,7 @@ func (e *Engine) plan(n *Negotiation) error {
 				break
 			}
 			if counter == nil {
-				// Merchant accepts buyer terms.
+				// Merchant accepts buyer terms → shortlist candidate (not paid yet).
 				replyTo := session.LatestOfferActID
 				accept := agentpay.Act{
 					Kind:      agentpay.ActAccept,
@@ -644,7 +650,7 @@ func (e *Engine) plan(n *Negotiation) error {
 					Sequence:  session.Sequence + 1,
 					Sender:    agentpay.PartyMerchant,
 					InReplyTo: replyTo,
-					Commentary: persona.Name + " accepts the current terms",
+					Commentary: "Binding quote — shortlist candidate (not paid yet)",
 				}
 				if err := session.Apply(accept); err != nil {
 					return err
@@ -654,10 +660,16 @@ func (e *Engine) plan(n *Negotiation) error {
 					Kind:         StepAccept,
 					MerchantID:   persona.AgentID,
 					MerchantName: persona.Name,
-					Summary:      persona.Name + " accepts",
-					Detail:       fmt.Sprintf("%s · warranty %d mo · ship %d d", agentpay.FormatMoney(finalTerms.UnitPriceCents), deref(finalTerms.WarrantyMonths), deref(finalTerms.ShippingDays)),
-					Act:          &accept,
-					Terms:        &finalTerms,
+					Summary:      fmt.Sprintf("Shortlist quote from %s", persona.Name),
+					Detail: fmt.Sprintf(
+						"Binding candidate · %s · warranty %d mo · ship %d d · floor %s — awaiting winner selection",
+						agentpay.FormatMoney(finalTerms.UnitPriceCents),
+						deref(finalTerms.WarrantyMonths),
+						deref(finalTerms.ShippingDays),
+						agentpay.FormatMoney(persona.Policy.FloorUnitPriceCents),
+					),
+					Act:   &accept,
+					Terms: &finalTerms,
 				})
 				reachedDeal = true
 				break
@@ -673,7 +685,14 @@ func (e *Engine) plan(n *Negotiation) error {
 				Sender:    agentpay.PartyMerchant,
 				InReplyTo: replyTo,
 				Terms:     counter,
-				Commentary: fmt.Sprintf("%s counters at %s", persona.Name, agentpay.FormatMoney(counter.UnitPriceCents)),
+				Commentary: fmt.Sprintf(
+					"List %s → counter %s (floor %s) · warranty %d mo · ship %d d",
+					agentpay.FormatMoney(persona.Policy.ListUnitPriceCents),
+					agentpay.FormatMoney(counter.UnitPriceCents),
+					agentpay.FormatMoney(persona.Policy.FloorUnitPriceCents),
+					deref(counter.WarrantyMonths),
+					deref(counter.ShippingDays),
+				),
 			}
 			if err := session.Apply(cAct); err != nil {
 				return err
@@ -707,7 +726,7 @@ func (e *Engine) plan(n *Negotiation) error {
 						Sequence:  session.Sequence + 1,
 						Sender:    agentpay.PartyBuyer,
 						InReplyTo: replyTo2,
-						Commentary: "Buyer accepts merchant counter",
+						Commentary: "Buyer locks binding shortlist quote",
 					}
 					if err := session.Apply(accept); err != nil {
 						return err
@@ -718,10 +737,15 @@ func (e *Engine) plan(n *Negotiation) error {
 						Kind:         StepAccept,
 						MerchantID:   persona.AgentID,
 						MerchantName: persona.Name,
-						Summary:      "Buyer accepts " + persona.Name,
-						Detail:       fmt.Sprintf("%s · warranty %d mo · ship %d d", agentpay.FormatMoney(finalTerms.UnitPriceCents), deref(finalTerms.WarrantyMonths), deref(finalTerms.ShippingDays)),
-						Act:          &accept,
-						Terms:        &finalTerms,
+						Summary:      fmt.Sprintf("Shortlist quote from %s", persona.Name),
+						Detail: fmt.Sprintf(
+							"Binding candidate · %s · warranty %d mo · ship %d d — not paid until a single winner is selected",
+							agentpay.FormatMoney(finalTerms.UnitPriceCents),
+							deref(finalTerms.WarrantyMonths),
+							deref(finalTerms.ShippingDays),
+						),
+						Act:   &accept,
+						Terms: &finalTerms,
 					})
 					reachedDeal = true
 					break
@@ -784,7 +808,11 @@ func (e *Engine) plan(n *Negotiation) error {
 				Sender:    agentpay.PartyBuyer,
 				InReplyTo: replyTo2,
 				Terms:     &buyerCounter,
-				Commentary: fmt.Sprintf("Buyer counters at %s", agentpay.FormatMoney(nextPrice)),
+				Commentary: fmt.Sprintf(
+					"Pushing toward soft cap %s / floor %s",
+					agentpay.FormatMoney(n.Mandate.AutoApproveMaxCents),
+					agentpay.FormatMoney(persona.Policy.FloorUnitPriceCents),
+				),
 			}
 			if err := session.Apply(bAct); err != nil {
 				return err
@@ -880,19 +908,44 @@ func (e *Engine) plan(n *Negotiation) error {
 	termsCopy := winner.terms
 	n.WinnerTerms = &termsCopy
 
+	runnerUpNote := fmt.Sprintf(
+		"%d shortlisted quote(s); paying only %s",
+		len(compliant),
+		winner.persona.Name,
+	)
+	if len(compliant) > 1 {
+		second := compliant[1]
+		saved := second.terms.UnitPriceCents - winner.terms.UnitPriceCents
+		runnerUpNote = fmt.Sprintf(
+			"Selected over %s at %s — saves %s · %d shortlisted quotes, only one is paid",
+			second.persona.Name,
+			agentpay.FormatMoney(second.terms.UnitPriceCents),
+			agentpay.FormatMoney(saved),
+			len(compliant),
+		)
+	}
+
 	steps = append(steps, Step{
 		Index:        len(steps),
 		Kind:         StepSelectWinner,
 		MerchantID:   winner.persona.AgentID,
 		MerchantName: winner.persona.Name,
-		Summary:      "Winner: " + winner.persona.Name,
-		Detail: fmt.Sprintf(
-			"Lowest compliant price %s (warranty %d mo, ship %d d).",
+		Summary: fmt.Sprintf(
+			"Winner selected: %s · %s",
+			winner.persona.Name,
 			agentpay.FormatMoney(winner.terms.UnitPriceCents),
+		),
+		Detail: fmt.Sprintf(
+			"%s · warranty %d mo · ship %d d",
+			runnerUpNote,
 			deref(winner.terms.WarrantyMonths),
 			deref(winner.terms.ShippingDays),
 		),
 		Terms: &termsCopy,
+		Payload: map[string]any{
+			"shortlistCount": len(compliant),
+			"winnerOnly":     true,
+		},
 	})
 
 	ok, checks := agentpay.EvaluateMandate(n.Mandate, winner.terms, now, n.BuyerAgentID)
@@ -928,10 +981,14 @@ func (e *Engine) plan(n *Negotiation) error {
 			MerchantName: winner.persona.Name,
 			Summary:      "Human approval required",
 			Detail: fmt.Sprintf(
-				"Price %s is above auto-approve %s but within hard max %s. Approve or decline to continue.",
+				"%s from %s: %s > %s auto-approve, ≤ %s hard cap · warranty %d mo · ship %d d",
+				agentpay.FormatMoney(winner.terms.UnitPriceCents),
+				winner.persona.Name,
 				agentpay.FormatMoney(winner.terms.UnitPriceCents),
 				agentpay.FormatMoney(n.Mandate.AutoApproveMaxCents),
 				agentpay.FormatMoney(n.Mandate.MaxUnitPriceCents),
+				deref(winner.terms.WarrantyMonths),
+				deref(winner.terms.ShippingDays),
 			),
 			Checks: checks,
 			Terms:  &termsCopy,
@@ -1021,9 +1078,18 @@ func (e *Engine) appendPaymentSteps(n *Negotiation, now time.Time) error {
 func policyDetail(ok bool, m agentpay.Mandate, terms agentpay.GoodsTerms) string {
 	if ok {
 		if m.NeedsHumanApproval(terms) {
-			return "Hard limits pass; soft auto-approve cap requires human consent."
+			return fmt.Sprintf(
+				"%s > %s auto-approve cap, ≤ %s hard cap — human consent required before payment",
+				agentpay.FormatMoney(terms.UnitPriceCents),
+				agentpay.FormatMoney(m.AutoApproveMaxCents),
+				agentpay.FormatMoney(m.MaxUnitPriceCents),
+			)
 		}
-		return "All mandate rules pass — eligible for auto-pay."
+		return fmt.Sprintf(
+			"All hard rules pass · %s ≤ auto-approve %s — eligible for auto-pay",
+			agentpay.FormatMoney(terms.UnitPriceCents),
+			agentpay.FormatMoney(m.AutoApproveMaxCents),
+		)
 	}
 	return "One or more hard mandate rules failed."
 }

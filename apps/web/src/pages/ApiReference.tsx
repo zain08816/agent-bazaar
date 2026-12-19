@@ -1,3 +1,5 @@
+import { CodeBlock } from "../components/DocWidgets";
+
 const endpoints = [
   {
     method: "GET",
@@ -86,7 +88,9 @@ export function ApiReference() {
       </div>
 
       <h2 className="mt-10 text-[1.15rem] font-semibold">Example create body</h2>
-      <pre className="mt-3 overflow-x-auto rounded-[6px] bg-code p-4 font-mono text-[12px] text-[#d7dde3]">{`{
+      <div className="mt-3">
+        <CodeBlock
+          code={`{
   "scenarioId": "needs-approval",
   "mandate": {
     "maxUnitPriceCents": 9000,
@@ -95,7 +99,9 @@ export function ApiReference() {
   },
   "autoRun": false,
   "idempotencyKey": "demo-key-1"
-}`}</pre>
+}`}
+        />
+      </div>
     </main>
   );
 }
