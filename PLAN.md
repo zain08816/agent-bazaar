@@ -2,6 +2,43 @@
 
 An open marketplace where buyer agents discover merchant agents and negotiate price and terms over [A2A](https://a2a-protocol.org/). Natural language is for persuasion; structured offers are the contract.
 
+## North star
+
+**Checkout protocols buy at list price. Agent Bazaar talks you down — openly, between your buyer agent and my merchant agent.**
+
+v1 proves bilateral agent haggling end-to-end: mandate → discover → parallel structured negotiation → select winner → seal a tamper-evident Deal Record. No payments, no DIDs, no public multi-tenant marketplace.
+
+### Locked product decisions
+
+| Question | Decision | Rationale |
+| --- | --- | --- |
+| **Name** | `agent-bazaar` | URNs and package names already wired |
+| **First deal type** | goods only | Headphones SKU is the golden path |
+| **Directory** | centralized registry for demo | Search is required; Agent Card crawl later |
+| **License** | Apache-2.0 | Aligns with A2A; already in `LICENSE` |
+| **Initiator** | buyer opens | Merchant counters; either party may withdraw |
+| **Winner rule** | lowest `unitPriceCents` among mandate-compliant deals | Ties → higher warranty → faster shipping |
+| **Strategy in v1** | deterministic rule engine first | LLM optional plug-in; keeps hashes reproducible |
+| **Human-in-the-loop UI** | Phase 3 | Phase 1 blocks auto-accept on mandate miss |
+
+### Requirements in (v1)
+
+- Structured acts bind; text parts are non-binding commentary
+- Turn-taking enforced in `packages/protocol`, never by prompt
+- Parallel negotiations under one shopping-trip `contextId`
+- Offer timeline visible as typed acts
+- Same transcript → identical Deal Record hash on both sides
+- Buyer MUST NOT auto-accept terms that violate mandate
+
+### Explicit non-goals (v1)
+
+- Real payments / AP2 (stub `settlement_pending` only)
+- DIDs, VCs, or legally binding contracts
+- Public hosted multi-tenant marketplace
+- A2CN wire compatibility (ideas only)
+- Services deal type
+- LLM required to run the demo
+
 ## Problem
 
 Agentic commerce today (UCP, ACP, AP2) covers discovery → cart → checkout → payment. It does **not** cover bilateral haggling: counter-offers, term tradeoffs, mandate limits, or a tamper-evident deal record.
@@ -19,6 +56,10 @@ A **closed demo** that proves the loop:
 5. Buyer agent picks the best deal; both sides emit a **Deal Record** artifact.
 
 No real money, no legal binding, no DIDs in v1.
+
+### Definition of done — first shippable demo (Phase 1)
+
+From a clean checkout, one CLI command opens a buyer mandate against **at least one** merchant agent over A2A, prints each offer/counter/accept as structured JSON, ends in a COMPLETED Task with a Deal Record, and recomputes the same `recordHash` on both sides. Two merchants with different floors is the stretch goal for the same milestone; directory + web UI wait for Phase 2.
 
 ## Architecture
 
@@ -133,17 +174,21 @@ agent-bazaar/
 
 ### Phase 0 — Foundation (current)
 
-- [x] Plan + protocol sketch
-- [ ] JSON schemas for acts and goods terms
-- [ ] Python `NegotiationSession` state machine (pure, tested)
-- [ ] GitHub repo public
+- [x] Plan + protocol sketch + north-star decisions
+- [x] JSON schemas for offer + goods terms
+- [x] Python `NegotiationSession` state machine (happy path + turn tests)
+- [x] GitHub repo public
+- [ ] JSON schemas for accept / reject / withdraw / deal-record
+- [ ] Schema validation + deal hashing in `packages/protocol`
+- [ ] Mandate + merchant policy types; expand session tests
 
-### Phase 1 — Two agents, one deal
+### Phase 1 — Two agents, one deal (**build next**)
 
-- [ ] Merchant agent (A2A server + Bazaar extension + hardcoded catalog)
-- [ ] Buyer agent (A2A client + mandate parser)
+- [ ] Merchant agent (A2A server + Bazaar extension + hardcoded catalog + floor policy)
+- [ ] Buyer agent (A2A client + mandate parser; rule-based strategy)
 - [ ] CLI demo: `buy headphones --max 8000 --warranty 24`
 - [ ] Deal Record artifact (SHA-256 of canonical JSON, both agent IDs)
+- [ ] Stretch: second merchant with a different floor, same CLI run
 
 ### Phase 2 — Mini marketplace
 
@@ -174,17 +219,25 @@ agent-bazaar/
 | **FastAPI** | Directory + optional merchant HTTP in one stack |
 | **No LLM vendor lock** | OpenAI-compatible API interface; mock for tests |
 
-## Open questions (workshop)
+## Open questions (deferred)
 
-1. **Name** — `agent-bazaar` working title. Alternatives: `haggle-a2a`, `deal-desk`.
-2. **First deal type** — goods only vs. services contract for demo?
-3. **Directory** — centralized registry vs. pure `/.well-known/agent-card.json` crawl?
-4. **License** — Apache 2.0 (align with A2A ecosystem) vs MIT?
+Workshop items below are **settled** for v1 (see [Locked product decisions](#locked-product-decisions)). Reopen only if a demo blocker appears:
+
+1. ~~**Name**~~ → `agent-bazaar`
+2. ~~**First deal type**~~ → goods
+3. ~~**Directory**~~ → centralized for demo
+4. ~~**License**~~ → Apache-2.0
+
+Still open for later phases (not blocking build):
+
+- When to introduce LLM strategy vs keep rules-only for demos
+- Whether Phase 2 web UI is React or a thinner static timeline
+- AP2 handoff shape after `accepted` (Phase 4)
 
 ## Success criteria for v1 demo
 
-- Two merchant agents counter differently on the same SKU.
-- Buyer agent runs both in parallel and selects lowest price meeting mandate.
+- **Phase 1 bar:** ≥1 merchant negotiation completes with matching deal hashes and a structured timeline.
+- **Phase 2 bar:** Two merchant agents counter differently on the same SKU; buyer runs both in parallel and selects lowest price meeting mandate.
 - Every step visible as structured acts, not prose-only.
 - Re-running the demo produces identical deal hashes for the same transcript.
 

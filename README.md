@@ -6,7 +6,9 @@ A marketplace where buyer agents discover merchant agents and **negotiate price 
 
 ## Status
 
-**Phase 0** — planning and protocol design. Not production-ready.
+**Phase 0** — foundation nearly done (schemas + state machine started). **Phase 1** (two agents, one deal via CLI) is the next build target. Not production-ready.
+
+**North star:** Checkout protocols buy at list price. Agent Bazaar talks you down — structured offers bind; chat persuades.
 
 ## What this is
 
