@@ -400,8 +400,8 @@ export function Demo() {
           </div>
         </aside>
 
-        <section className="surface flex min-h-[420px] min-w-0 flex-col rounded-[6px] lg:min-h-[560px]">
-          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-hairline bg-surface px-4 py-3">
+        <section className="surface flex max-h-[calc(100vh-7rem)] min-h-[420px] min-w-0 flex-col rounded-[6px] lg:min-h-[560px]">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-surface px-4 py-3">
             <button
               type="button"
               disabled={busy || (!canPlay && !playing)}
@@ -460,7 +460,7 @@ export function Demo() {
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
             {!negotiation ? (
               <div className="flex h-full min-h-[320px] flex-col items-center justify-center text-center">
                 <p className="text-[14px] text-muted">
@@ -539,7 +539,7 @@ export function Demo() {
           </div>
 
           {awaitingApproval && approvalTerms && (
-            <div className="border-t border-amber/30 bg-amber-soft px-4 py-3 text-[13px] leading-relaxed text-ink">
+            <div className="shrink-0 border-t border-amber/30 bg-amber-soft px-4 py-3 text-[13px] leading-relaxed text-ink">
               <span className="font-mono text-[10px] uppercase tracking-wide text-amber">
                 Awaiting your approval
               </span>
