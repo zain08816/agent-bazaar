@@ -1,10 +1,13 @@
-# Agent Bazaar website
+# Agent Pay web
 
-Marketing + docs surface with an in-browser negotiation demo.
+Vite + React + TypeScript + Tailwind. Talks to the Go API at `/v1` (dev proxy → `:8080`).
 
 ```bash
+# API must be running
+go run ./cmd/agentpay serve
+
 npm install
 npm run dev
 ```
 
-Design notes: [docs/website-design.md](../../docs/website-design.md).
+Routes: `/` Overview · `/demo` Live Demo · `/docs/*` Docs · `/api` API Reference.

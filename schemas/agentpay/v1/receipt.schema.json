@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-pay:receipt:v1",
+  "title": "Receipt",
+  "type": "object",
+  "required": [
+    "schema",
+    "negotiationId",
+    "sessionId",
+    "contextId",
+    "acceptedActId",
+    "terms",
+    "parties",
+    "transcriptHash",
+    "dealHash",
+    "receiptHash"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "schema": { "const": "urn:agent-pay:receipt:v1" },
+    "negotiationId": { "type": "string", "minLength": 1 },
+    "sessionId": { "type": "string", "minLength": 1 },
+    "contextId": { "type": "string", "minLength": 1 },
+    "acceptedActId": { "type": "string", "minLength": 1 },
+    "terms": { "$ref": "../../negotiation/v1/goods-terms.schema.json" },
+    "parties": {
+      "type": "object",
+      "required": ["buyer", "merchant"],
+      "properties": {
+        "buyer": {
+          "type": "object",
+          "required": ["agentId"],
+          "properties": {
+            "agentId": { "type": "string" },
+            "role": { "type": "string" }
+          }
+        },
+        "merchant": {
+          "type": "object",
+          "required": ["agentId"],
+          "properties": {
+            "agentId": { "type": "string" },
+            "role": { "type": "string" }
+          }
+        }
+      }
+    },
+    "transcriptHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "dealHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "receiptHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "paymentAuthorization": { "type": "object" },
+    "ledgerEntry": { "type": "object" }
+  }
+}
