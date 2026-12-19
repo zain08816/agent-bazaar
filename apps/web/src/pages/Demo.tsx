@@ -401,7 +401,7 @@ export function Demo() {
         </aside>
 
         <section className="surface flex min-h-[420px] min-w-0 flex-col rounded-[6px] lg:min-h-[560px]">
-          <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
+          <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-hairline bg-surface px-4 py-3">
             <button
               type="button"
               disabled={busy || (!canPlay && !playing)}
