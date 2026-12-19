@@ -1,0 +1,101 @@
+import type { Mandate, Merchant, Negotiation, Receipt, Scenario } from "./types";
+
+export class ApiUnavailableError extends Error {
+  constructor(message = "Agent Pay API is not reachable") {
+    super(message);
+    this.name = "ApiUnavailableError";
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new ApiUnavailableError();
+  }
+
+  const text = await res.text();
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+  }
+
+  if (!res.ok) {
+    const err = (body as { error?: { code?: string; message?: string } })?.error;
+    throw new Error(err?.message ?? `HTTP ${res.status}`);
+  }
+  return body as T;
+}
+
+export async function checkHealth(): Promise<boolean> {
+  try {
+    await request<{ ok: boolean }>("/v1/health");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function fetchScenarios() {
+  return request<{ scenarios: Scenario[] }>("/v1/scenarios");
+}
+
+export function fetchMerchants() {
+  return request<{ merchants: Merchant[] }>("/v1/merchants");
+}
+
+export function createNegotiation(body: {
+  scenarioId?: string;
+  mandate?: Partial<Mandate>;
+  buyerAgentId?: string;
+  autoRun?: boolean;
+  idempotencyKey?: string;
+}) {
+  return request<Negotiation>("/v1/negotiations", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function getNegotiation(id: string) {
+  return request<Negotiation>(`/v1/negotiations/${id}`);
+}
+
+export function stepNegotiation(id: string) {
+  return request<Negotiation>(`/v1/negotiations/${id}/step`, { method: "POST" });
+}
+
+export function runNegotiation(id: string) {
+  return request<Negotiation>(`/v1/negotiations/${id}/run`, { method: "POST" });
+}
+
+export function approveNegotiation(id: string) {
+  return request<Negotiation>(`/v1/negotiations/${id}/approve`, { method: "POST" });
+}
+
+export function declineNegotiation(id: string) {
+  return request<Negotiation>(`/v1/negotiations/${id}/decline`, { method: "POST" });
+}
+
+export function verifyReceipt(receipt: Receipt) {
+  return request<{
+    valid: boolean;
+    receiptHash: string;
+    computedHash: string;
+    verifiedAt: string;
+  }>("/v1/receipts/verify", {
+    method: "POST",
+    body: JSON.stringify({ receipt }),
+  });
+}
