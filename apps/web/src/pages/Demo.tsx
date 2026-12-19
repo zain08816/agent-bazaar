@@ -47,17 +47,25 @@ function stallStates(n: Negotiation | null, merchants: Merchant[]) {
     let price: number | undefined = m.policy.listUnitPriceCents;
     if (n) {
       const related = n.steps.filter((s) => s.merchantId === m.agentId);
-      if (related.some((s) => s.kind === "select_winner" || (n.winnerMerchantId === m.agentId && n.payment))) {
+      const isWinnerMerchant = n.winnerMerchantId === m.agentId;
+      const paid =
+        Boolean(n.payment) &&
+        (n.status === "completed" || n.payment?.status === "settled" || n.payment?.status === "authorized");
+
+      if (isWinnerMerchant && paid) {
         state = "winner";
-      } else if (related.some((s) => s.kind === "accept")) {
+      } else if (
+        related.some((s) => s.kind === "accept" || s.kind === "select_winner") ||
+        isWinnerMerchant
+      ) {
         state = "shortlisted";
       } else if (related.some((s) => s.kind === "offer" || s.kind === "counteroffer")) {
         state = "bidding";
       }
+
       const lastWithPrice = [...related].reverse().find((s) => s.terms?.unitPriceCents != null);
       if (lastWithPrice?.terms) price = lastWithPrice.terms.unitPriceCents;
-      if (n.winnerMerchantId === m.agentId && n.winnerTerms) {
-        state = n.payment || n.steps.some((s) => s.kind === "select_winner") ? "winner" : "shortlisted";
+      if (isWinnerMerchant && n.winnerTerms) {
         price = n.winnerTerms.unitPriceCents;
       }
     }
