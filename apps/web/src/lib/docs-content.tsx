@@ -494,15 +494,15 @@ npx tsc --noEmit`}
     lede: "All errors use a structured envelope: { code, message, details }.",
     body: (
       <>
-        <div className="overflow-x-auto rounded-[6px] border border-hairline">
+        <div className="overflow-x-auto rounded-[6px] border border-bg2">
           <table className="w-full text-left text-[13px]">
-            <thead className="border-b border-hairline bg-canvas font-mono text-[11px] uppercase tracking-wide text-muted">
+            <thead className="border-b border-bg2 bg-bg0s font-mono text-[11px] uppercase tracking-wide text-fg4">
               <tr>
                 <th className="px-3 py-2">Code</th>
                 <th className="px-3 py-2">When</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-hairline">
+            <tbody className="divide-y divide-bg2">
               {[
                 ["MANDATE_EXCEEDED", "Hard price/warranty/shipping/SKU rule failed"],
                 ["MANDATE_EXPIRED", "expiresAt is in the past"],
@@ -514,8 +514,8 @@ npx tsc --noEmit`}
                 ["INVALID_REQUEST", "Malformed body or wrong state transition"],
               ].map(([code, when]) => (
                 <tr key={code}>
-                  <td className="px-3 py-2 font-mono text-[12px]">{code}</td>
-                  <td className="px-3 py-2 text-muted">{when}</td>
+                  <td className="px-3 py-2 font-mono text-[12px] text-brass-bright">{code}</td>
+                  <td className="px-3 py-2 text-fg3">{when}</td>
                 </tr>
               ))}
             </tbody>

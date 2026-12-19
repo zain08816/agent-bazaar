@@ -16,7 +16,7 @@ const endpoints = [
   {
     method: "GET",
     path: "/v1/merchants",
-    desc: "List merchant personas and transparent policies.",
+    desc: "List merchant stalls and transparent policies.",
     status: "200",
   },
   {
@@ -66,28 +66,32 @@ const endpoints = [
 export function ApiReference() {
   return (
     <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
-      <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">API Reference</p>
-      <h1 className="mt-2 text-[1.85rem] font-semibold tracking-tight">REST endpoints</h1>
-      <p className="mt-3 max-w-2xl text-[15px] text-muted">
+      <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-brass">API Reference</p>
+      <h1 className="font-display mt-2 text-[1.85rem] font-semibold tracking-tight text-fg">
+        REST endpoints
+      </h1>
+      <p className="mt-3 max-w-2xl text-[15px] text-fg3">
         JSON over HTTP. Errors return{" "}
-        <code className="font-mono text-[12px]">{"{ error: { code, message, details } }"}</code>.
-        Local CORS allows localhost origins.
+        <code className="rounded bg-bg1 px-1 py-0.5 font-mono text-[12px] text-brass-bright">
+          {"{ error: { code, message, details } }"}
+        </code>
+        . Local CORS allows localhost origins.
       </p>
 
-      <div className="mt-8 divide-y divide-hairline border-y border-hairline">
+      <div className="mt-8 divide-y divide-bg2 border-y border-bg2">
         {endpoints.map((ep) => (
           <div key={ep.path + ep.method} className="grid gap-2 py-5 sm:grid-cols-[100px_1fr_60px]">
-            <span className="font-mono text-[12px] font-medium text-accent">{ep.method}</span>
+            <span className="font-mono text-[12px] font-medium text-brass-bright">{ep.method}</span>
             <div>
-              <code className="font-mono text-[13px] text-ink">{ep.path}</code>
-              <p className="mt-1 text-[13px] text-muted">{ep.desc}</p>
+              <code className="font-mono text-[13px] text-fg">{ep.path}</code>
+              <p className="mt-1 text-[13px] text-fg3">{ep.desc}</p>
             </div>
-            <span className="font-mono text-[12px] tabular text-muted">{ep.status}</span>
+            <span className="font-mono text-[12px] tabular text-fg4">{ep.status}</span>
           </div>
         ))}
       </div>
 
-      <h2 className="mt-10 text-[1.15rem] font-semibold">Example create body</h2>
+      <h2 className="font-display mt-10 text-[1.15rem] font-semibold text-fg">Example create body</h2>
       <div className="mt-3">
         <CodeBlock
           code={`{

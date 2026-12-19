@@ -4,6 +4,7 @@ import {
   approveNegotiation,
   createNegotiation,
   declineNegotiation,
+  fetchMerchants,
   fetchScenarios,
   stepNegotiation,
   verifyReceipt,
@@ -12,6 +13,7 @@ import {
   formatMoney,
   shortHash,
   type Mandate,
+  type Merchant,
   type Negotiation,
   type Scenario,
   type Step,
@@ -37,8 +39,35 @@ function stepDetail(step: Step): string | undefined {
   return step.detail;
 }
 
+type StallState = "idle" | "bidding" | "shortlisted" | "winner";
+
+function stallStates(n: Negotiation | null, merchants: Merchant[]) {
+  return merchants.map((m) => {
+    let state: StallState = "idle";
+    let price: number | undefined = m.policy.listUnitPriceCents;
+    if (n) {
+      const related = n.steps.filter((s) => s.merchantId === m.agentId);
+      if (related.some((s) => s.kind === "select_winner" || (n.winnerMerchantId === m.agentId && n.payment))) {
+        state = "winner";
+      } else if (related.some((s) => s.kind === "accept")) {
+        state = "shortlisted";
+      } else if (related.some((s) => s.kind === "offer" || s.kind === "counteroffer")) {
+        state = "bidding";
+      }
+      const lastWithPrice = [...related].reverse().find((s) => s.terms?.unitPriceCents != null);
+      if (lastWithPrice?.terms) price = lastWithPrice.terms.unitPriceCents;
+      if (n.winnerMerchantId === m.agentId && n.winnerTerms) {
+        state = n.payment || n.steps.some((s) => s.kind === "select_winner") ? "winner" : "shortlisted";
+        price = n.winnerTerms.unitPriceCents;
+      }
+    }
+    return { merchant: m, state, price };
+  });
+}
+
 export function Demo() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const [merchants, setMerchants] = useState<Merchant[]>([]);
   const [scenarioId, setScenarioId] = useState("within-mandate");
   const [mandate, setMandate] = useState<Mandate>(defaultMandate);
   const [negotiation, setNegotiation] = useState<Negotiation | null>(null);
@@ -59,10 +88,11 @@ export function Demo() {
   useEffect(() => {
     void (async () => {
       try {
-        const res = await fetchScenarios();
-        setScenarios(res.scenarios);
+        const [sc, mer] = await Promise.all([fetchScenarios(), fetchMerchants()]);
+        setScenarios(sc.scenarios);
+        setMerchants(mer.merchants);
         setOffline(false);
-        const first = res.scenarios.find((s) => s.id === "within-mandate") ?? res.scenarios[0];
+        const first = sc.scenarios.find((s) => s.id === "within-mandate") ?? sc.scenarios[0];
         if (first) {
           setScenarioId(first.id);
           setMandate({ ...defaultMandate, ...first.mandate });
@@ -96,6 +126,11 @@ export function Demo() {
     const idx = Math.min(selectedStep, negotiation.steps.length - 1);
     return negotiation.steps[idx];
   }, [negotiation, selectedStep]);
+
+  const stalls = useMemo(
+    () => stallStates(negotiation, merchants),
+    [negotiation, merchants],
+  );
 
   const applyNegotiation = useCallback((n: Negotiation) => {
     setNegotiation(n);
@@ -259,23 +294,21 @@ export function Demo() {
   const statusTone = (status?: string) => {
     switch (status) {
       case "completed":
-        return "bg-accent-soft text-accent";
+        return "border-moss/50 bg-bg1 text-moss-bright";
       case "approval_required":
-        return "bg-amber-soft text-amber";
+        return "border-terracotta/50 bg-bg1 text-terracotta-bright";
       case "rejected":
       case "declined":
-        return "bg-crimson-soft text-crimson";
+        return "border-crimson/50 bg-bg1 text-crimson-bright";
       default:
-        return "bg-canvas text-muted";
+        return "border-bg2 bg-bg1 text-fg4";
     }
   };
 
   const awaitingApproval = negotiation?.status === "approval_required";
   const playLabel = playing ? "Pause" : awaitingApproval ? "Paused" : "Play";
   const canPlay =
-    !busy &&
-    (!negotiation ||
-      (negotiation.status === "running" && !awaitingApproval));
+    !busy && (!negotiation || (negotiation.status === "running" && !awaitingApproval));
 
   const approvalMerchant =
     negotiation?.steps?.find((s) => s.kind === "approval_required")?.merchantName ??
@@ -284,22 +317,48 @@ export function Demo() {
     negotiation?.steps?.find((s) => s.kind === "approval_required")?.terms ??
     negotiation?.winnerTerms;
 
+  const stallLabel = (state: StallState) => {
+    switch (state) {
+      case "bidding":
+        return "Bidding";
+      case "shortlisted":
+        return "Shortlisted";
+      case "winner":
+        return "Paid winner";
+      default:
+        return "Quiet";
+    }
+  };
+
+  const stallClass = (state: StallState) => {
+    switch (state) {
+      case "bidding":
+        return "status-bidding";
+      case "shortlisted":
+        return "status-shortlist stall-shortlist";
+      case "winner":
+        return "status-winner stall-winner";
+      default:
+        return "status-idle";
+    }
+  };
+
   return (
     <main className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6 sm:py-6">
       <div className="mb-4 flex flex-col gap-1.5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">Live Demo</p>
-          <h1 className="mt-0.5 text-[1.5rem] font-semibold tracking-tight sm:text-[1.65rem]">
+          <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-brass">Live Demo</p>
+          <h1 className="font-display mt-0.5 text-[1.5rem] font-semibold tracking-tight text-fg sm:text-[1.65rem]">
             Negotiation workbench
           </h1>
-          <p className="mt-1 max-w-2xl text-[13px] text-muted sm:text-[14px]">
-            Driven by the Go engine over <code className="font-mono text-[12px]">/v1</code>. Merchants
-            return binding shortlist quotes; only one winner is paid.
+          <p className="mt-1 max-w-2xl text-[13px] text-fg3 sm:text-[14px]">
+            Haggling across three bazaar stalls via <code className="font-mono text-[12px] text-brass-bright">/v1</code>.
+            Shortlist quotes bind; only one paid winner leaves with a parchment receipt.
           </p>
         </div>
         {negotiation && (
           <span
-            className={`inline-flex w-fit rounded-[5px] px-2.5 py-1 font-mono text-[11px] uppercase tracking-wide ${statusTone(negotiation.status)}`}
+            className={`inline-flex w-fit rounded-[4px] border px-2.5 py-1 font-mono text-[11px] uppercase tracking-wide ${statusTone(negotiation.status)}`}
           >
             {negotiation.status}
           </span>
@@ -307,25 +366,65 @@ export function Demo() {
       </div>
 
       {offline && (
-        <div className="mb-4 rounded-[5px] border border-amber/40 bg-amber-soft px-4 py-3 text-[13px]">
+        <div className="mb-4 rounded-[5px] border border-terracotta/40 bg-bg1 px-4 py-3 text-[13px] text-parchment-light">
           API offline — run{" "}
-          <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-[12px]">
+          <code className="rounded bg-bg0h px-1.5 py-0.5 font-mono text-[12px] text-brass-bright">
             go run ./cmd/agentpay serve
           </code>
         </div>
       )}
       {error && (
-        <div className="mb-4 rounded-[5px] border border-crimson/30 bg-crimson-soft px-4 py-3 text-[13px] text-crimson">
+        <div className="mb-4 rounded-[5px] border border-crimson/40 bg-bg1 px-4 py-3 text-[13px] text-crimson-bright">
           {error}
+        </div>
+      )}
+
+      {/* Merchant stalls strip */}
+      {stalls.length > 0 && (
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {stalls.map(({ merchant, state, price }) => (
+            <div
+              key={merchant.agentId}
+              className={["stall rounded-[5px]", state === "winner" ? "stall-winner" : "", state === "shortlisted" ? "stall-shortlist" : ""].join(" ")}
+            >
+              <div className="stall-awning" />
+              <div className="px-3 py-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-display text-[14px] font-semibold text-fg">{merchant.name}</div>
+                    <div className="font-mono text-[10px] text-fg4">{merchant.style}</div>
+                  </div>
+                  <span
+                    className={[
+                      "rounded-[3px] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide",
+                      stallClass(state),
+                    ].join(" ")}
+                  >
+                    {stallLabel(state)}
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline justify-between">
+                  <span className="font-mono text-[10px] uppercase tracking-wide text-fg4">Bid</span>
+                  <span className="font-mono text-[16px] font-semibold tabular text-brass-bright">
+                    {price != null ? formatMoney(price) : "—"}
+                  </span>
+                </div>
+                <div className="mt-1 font-mono text-[10px] text-fg4">
+                  list {formatMoney(merchant.policy.listUnitPriceCents)} · floor{" "}
+                  {formatMoney(merchant.policy.floorUnitPriceCents)}
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)_340px] lg:items-stretch">
         <aside className="surface flex max-h-[calc(100vh-9.5rem)] min-w-0 flex-col rounded-[6px]">
-          <div className="border-b border-hairline px-4 py-3">
-            <h2 className="text-[13px] font-semibold">Scenario presets</h2>
+          <div className="border-b border-bg2 px-4 py-3">
+            <h2 className="font-display text-[14px] font-semibold text-fg">Scenario presets</h2>
           </div>
-          <div className="flex flex-col gap-1 p-2">
+          <div className="flex flex-col gap-1 overflow-y-auto p-2">
             {(scenarios.length
               ? scenarios
               : [
@@ -344,8 +443,10 @@ export function Demo() {
                 type="button"
                 onClick={() => onScenario(sc.id)}
                 className={[
-                  "rounded-[5px] px-3 py-2.5 text-left transition-colors",
-                  scenarioId === sc.id ? "bg-ink text-canvas" : "hover:bg-canvas text-ink",
+                  "rounded-[4px] px-3 py-2.5 text-left transition-colors",
+                  scenarioId === sc.id
+                    ? "bg-gradient-to-b from-brass-bright to-brass text-bg0h shadow-[inset_0_1px_0_rgba(255,255,220,0.35)]"
+                    : "text-fg2 hover:bg-bg1",
                 ].join(" ")}
               >
                 <div className="text-[13px] font-medium leading-snug">{sc.name}</div>
@@ -353,7 +454,7 @@ export function Demo() {
                   <div
                     className={[
                       "mt-1 text-[11px] leading-snug",
-                      scenarioId === sc.id ? "text-canvas/70" : "text-muted",
+                      scenarioId === sc.id ? "text-bg0h/75" : "text-fg4",
                     ].join(" ")}
                   >
                     {sc.description}
@@ -363,8 +464,8 @@ export function Demo() {
             ))}
           </div>
 
-          <div className="mt-auto border-t border-hairline px-4 py-3">
-            <h3 className="mb-3 text-[12px] font-semibold uppercase tracking-wide text-muted">
+          <div className="mt-auto border-t border-bg2 px-4 py-3">
+            <h3 className="mb-3 font-mono text-[11px] font-semibold uppercase tracking-wide text-fg4">
               Mandate
             </h3>
             <div className="grid gap-3">
@@ -393,7 +494,7 @@ export function Demo() {
               type="button"
               disabled={busy}
               onClick={() => void start()}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-[5px] bg-accent px-3 py-2 text-[13px] font-medium text-white disabled:opacity-60"
+              className="btn btn-brass mt-4 w-full"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Start / Reset
@@ -402,12 +503,12 @@ export function Demo() {
         </aside>
 
         <section className="surface flex max-h-[calc(100vh-9.5rem)] min-h-[380px] min-w-0 flex-col rounded-[6px]">
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-surface px-4 py-3">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-bg2 bg-bg0s/80 px-4 py-3">
             <button
               type="button"
               disabled={busy || (!canPlay && !playing)}
               onClick={() => void play()}
-              className="inline-flex items-center gap-1.5 rounded-[5px] bg-ink px-3 py-1.5 text-[12px] font-medium text-canvas disabled:opacity-50"
+              className="btn btn-brass"
             >
               {playing || awaitingApproval ? (
                 <Pause className="h-3.5 w-3.5" />
@@ -420,28 +521,18 @@ export function Demo() {
               type="button"
               disabled={busy || !negotiation || awaitingApproval || playing}
               onClick={() => void next()}
-              className="inline-flex items-center gap-1.5 rounded-[5px] border border-hairline bg-surface px-3 py-1.5 text-[12px] font-medium disabled:opacity-50"
+              className="btn btn-timber"
             >
               <SkipForward className="h-3.5 w-3.5" />
               Next step
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void start()}
-              className="inline-flex items-center gap-1.5 rounded-[5px] border border-hairline bg-surface px-3 py-1.5 text-[12px] font-medium disabled:opacity-50"
-            >
+            <button type="button" disabled={busy} onClick={() => void start()} className="btn btn-timber">
               <RotateCcw className="h-3.5 w-3.5" />
               Reset
             </button>
             {awaitingApproval && (
               <>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void approve()}
-                  className="inline-flex items-center gap-1.5 rounded-[5px] bg-accent px-3 py-1.5 text-[12px] font-medium text-white"
-                >
+                <button type="button" disabled={busy} onClick={() => void approve()} className="btn btn-moss">
                   <Check className="h-3.5 w-3.5" />
                   Approve
                 </button>
@@ -449,7 +540,7 @@ export function Demo() {
                   type="button"
                   disabled={busy}
                   onClick={() => void decline()}
-                  className="inline-flex items-center gap-1.5 rounded-[5px] bg-crimson px-3 py-1.5 text-[12px] font-medium text-white"
+                  className="btn btn-crimson"
                 >
                   <X className="h-3.5 w-3.5" />
                   Decline
@@ -457,29 +548,25 @@ export function Demo() {
               </>
             )}
             {negotiation?.id && (
-              <span className="ml-auto font-mono text-[11px] text-muted">{negotiation.id}</span>
+              <span className="ml-auto font-mono text-[11px] text-fg4">{negotiation.id}</span>
             )}
           </div>
 
           {awaitingApproval && approvalTerms && (
-            <div className="shrink-0 border-b border-amber/30 bg-amber-soft px-4 py-2 text-[12px] text-ink">
-              <span className="font-mono text-[10px] uppercase tracking-wide text-amber">
+            <div className="shrink-0 border-b border-terracotta/40 bg-bg1 px-4 py-2 text-[12px] text-fg">
+              <span className="font-mono text-[10px] uppercase tracking-wide text-terracotta-bright">
                 Awaiting approval
               </span>
-              <span className="mx-2 text-amber/40">·</span>
+              <span className="mx-2 text-bg3">·</span>
               <span className="font-medium">
                 {approvalMerchant}{" "}
-                <span className="font-mono tabular">
+                <span className="font-mono tabular text-brass-bright">
                   {formatMoney(approvalTerms.unitPriceCents)}
                 </span>
-                {approvalTerms.warrantyMonths != null && (
-                  <> · {approvalTerms.warrantyMonths} mo</>
-                )}
-                {approvalTerms.shippingDays != null && (
-                  <> · {approvalTerms.shippingDays}d ship</>
-                )}
+                {approvalTerms.warrantyMonths != null && <> · {approvalTerms.warrantyMonths} mo</>}
+                {approvalTerms.shippingDays != null && <> · {approvalTerms.shippingDays}d ship</>}
               </span>
-              <span className="text-muted">
+              <span className="text-fg4">
                 {" "}
                 — above auto-approve{" "}
                 <span className="font-mono tabular">
@@ -495,10 +582,10 @@ export function Demo() {
 
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             {!negotiation ? (
-              <div className="flex h-full min-h-[320px] flex-col items-center justify-center text-center">
-                <p className="text-[14px] text-muted">
-                  Choose a scenario and press <strong className="font-medium text-ink">Start</strong> or{" "}
-                  <strong className="font-medium text-ink">Play</strong>.
+              <div className="flex h-full min-h-[280px] flex-col items-center justify-center text-center">
+                <p className="text-[14px] text-fg3">
+                  Choose a scenario and press <strong className="font-medium text-fg">Start</strong> or{" "}
+                  <strong className="font-medium text-fg">Play</strong> to open the stalls.
                 </p>
               </div>
             ) : (
@@ -520,45 +607,45 @@ export function Demo() {
                           else setTab("payload");
                         }}
                         className={[
-                          "motion-safe-fade w-full rounded-[5px] border px-3 py-2.5 text-left transition-colors",
+                          "motion-safe-fade w-full rounded-[4px] border px-3 py-2.5 text-left transition-colors",
                           active
-                            ? "border-ink bg-canvas"
-                            : "border-transparent hover:border-hairline hover:bg-canvas/60",
-                          isWinner ? "border-accent/40 bg-accent-soft/40" : "",
+                            ? "border-brass/50 bg-bg1"
+                            : "border-transparent hover:border-bg2 hover:bg-bg0s/60",
+                          isWinner ? "border-moss/50 bg-bg1" : "",
                         ].join(" ")}
                       >
                         <div className="flex items-start gap-3">
-                          <span className="mt-0.5 font-mono text-[11px] tabular text-muted">
+                          <span className="mt-0.5 font-mono text-[11px] tabular text-fg4">
                             {String(step.index).padStart(2, "0")}
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-[10px] uppercase tracking-wide text-muted">
+                              <span className="font-mono text-[10px] uppercase tracking-wide text-fg4">
                                 {step.kind}
                               </span>
                               {step.merchantName && (
-                                <span className="text-[11px] text-muted">· {step.merchantName}</span>
+                                <span className="text-[11px] text-fg3">· {step.merchantName}</span>
                               )}
                               {isShortlist && (
-                                <span className="rounded-[4px] bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                                <span className="status-shortlist rounded-[3px] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase">
                                   shortlist
                                 </span>
                               )}
                               {isWinner && (
-                                <span className="rounded-[4px] bg-accent px-1.5 py-0.5 font-mono text-[10px] text-white">
+                                <span className="status-winner rounded-[3px] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase">
                                   paid winner
                                 </span>
                               )}
                             </div>
-                            <div className="mt-0.5 text-[13px] font-medium leading-snug">
+                            <div className="mt-0.5 text-[13px] font-medium leading-snug text-fg">
                               {step.summary}
                             </div>
                             {detail && (
-                              <div className="mt-1 text-[12px] leading-snug text-muted">{detail}</div>
+                              <div className="mt-1 text-[12px] leading-snug text-fg4">{detail}</div>
                             )}
                           </div>
                           {step.terms && (
-                            <span className="font-mono text-[12px] tabular text-ink">
+                            <span className="font-mono text-[12px] tabular text-brass-bright">
                               {formatMoney(step.terms.unitPriceCents)}
                             </span>
                           )}
@@ -572,13 +659,15 @@ export function Demo() {
           </div>
 
           {awaitingApproval && approvalTerms && (
-            <div className="shrink-0 border-t border-amber/30 bg-amber-soft px-4 py-2.5 text-[12px] leading-snug text-ink sm:text-[13px]">
-              <span className="font-mono text-[10px] uppercase tracking-wide text-amber">
+            <div className="shrink-0 border-t border-terracotta/40 bg-bg1 px-4 py-2.5 text-[12px] leading-snug text-fg sm:text-[13px]">
+              <span className="font-mono text-[10px] uppercase tracking-wide text-terracotta-bright">
                 Awaiting your approval
               </span>
               <p className="mt-0.5 font-medium">
                 Approve payment to {approvalMerchant} for{" "}
-                <span className="font-mono tabular">{formatMoney(approvalTerms.unitPriceCents)}</span>
+                <span className="font-mono tabular text-brass-bright">
+                  {formatMoney(approvalTerms.unitPriceCents)}
+                </span>
                 {approvalTerms.warrantyMonths != null && (
                   <> · {approvalTerms.warrantyMonths} mo warranty</>
                 )}
@@ -591,8 +680,8 @@ export function Demo() {
           )}
 
           {negotiation?.plainEnglish && !awaitingApproval && (
-            <div className="border-t border-hairline bg-canvas px-4 py-3 text-[13px] leading-relaxed text-ink">
-              <span className="font-mono text-[10px] uppercase tracking-wide text-muted">
+            <div className="shrink-0 border-t border-bg2 bg-bg0s px-4 py-3 text-[13px] leading-relaxed text-fg2">
+              <span className="font-mono text-[10px] uppercase tracking-wide text-fg4">
                 What just happened
               </span>
               <p className="mt-1">{negotiation.plainEnglish}</p>
@@ -601,7 +690,7 @@ export function Demo() {
         </section>
 
         <aside className="surface flex max-h-[calc(100vh-9.5rem)] min-h-[280px] min-w-0 flex-col rounded-[6px]">
-          <div className="flex border-b border-hairline">
+          <div className="flex border-b border-bg2">
             {(
               [
                 ["payload", "Payload JSON"],
@@ -616,8 +705,8 @@ export function Demo() {
                 className={[
                   "flex-1 px-2 py-3 text-[11px] font-medium sm:text-[12px]",
                   tab === id
-                    ? "border-b-2 border-ink text-ink"
-                    : "border-b-2 border-transparent text-muted hover:text-ink",
+                    ? "border-b-2 border-brass text-brass-bright"
+                    : "border-b-2 border-transparent text-fg4 hover:text-fg2",
                 ].join(" ")}
               >
                 {label}
@@ -627,7 +716,7 @@ export function Demo() {
 
           <div className="flex-1 overflow-auto p-3">
             {tab === "payload" && (
-              <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-[5px] bg-code p-3 font-mono text-[11px] leading-relaxed text-[#d7dde3]">
+              <pre className="tray overflow-x-auto whitespace-pre-wrap break-words rounded-[5px] p-3 font-mono text-[11px] leading-relaxed text-fg2">
                 {JSON.stringify(
                   activeStep?.act ??
                     activeStep?.payload ??
@@ -642,12 +731,12 @@ export function Demo() {
             {tab === "checks" && (
               <div className="space-y-2">
                 {awaitingApproval && approvalTerms && (
-                  <div className="mb-3 rounded-[5px] border border-amber/40 bg-amber-soft px-3 py-2 text-[12px] text-ink">
-                    <div className="font-mono text-[10px] uppercase tracking-wide text-amber">
+                  <div className="mb-3 rounded-[5px] border border-terracotta/40 bg-bg1 px-3 py-2 text-[12px] text-fg">
+                    <div className="font-mono text-[10px] uppercase tracking-wide text-terracotta-bright">
                       Why approval is required
                     </div>
                     <p className="mt-1">
-                      <span className="font-mono tabular">
+                      <span className="font-mono tabular text-brass-bright">
                         {formatMoney(approvalTerms.unitPriceCents)}
                       </span>{" "}
                       &gt;{" "}
@@ -678,26 +767,24 @@ export function Demo() {
                   ).map((c) => (
                     <div
                       key={`${c.rule}-${c.detail}`}
-                      className="flex items-start gap-2 rounded-[5px] border border-hairline px-3 py-2"
+                      className="flex items-start gap-2 rounded-[4px] border border-bg2 bg-bg0s px-3 py-2"
                     >
                       <span
                         className={[
-                          "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white",
-                          c.passed ? "bg-accent" : "bg-crimson",
+                          "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-bg0h",
+                          c.passed ? "bg-moss-bright" : "bg-crimson-bright",
                         ].join(" ")}
                       >
                         {c.passed ? "✓" : "!"}
                       </span>
                       <div>
-                        <div className="font-mono text-[12px] font-medium">{c.rule}</div>
-                        <div className="text-[12px] text-muted">{c.detail}</div>
+                        <div className="font-mono text-[12px] font-medium text-fg">{c.rule}</div>
+                        <div className="text-[12px] text-fg4">{c.detail}</div>
                       </div>
                     </div>
                   ))
                 ) : (
-                  <p className="text-[13px] text-muted">
-                    Policy checks appear after a mandate evaluation.
-                  </p>
+                  <p className="text-[13px] text-fg4">Policy checks appear after a mandate evaluation.</p>
                 )}
               </div>
             )}
@@ -705,61 +792,71 @@ export function Demo() {
             {tab === "receipt" && (
               <div className="space-y-3">
                 {negotiation?.payment ? (
-                  <div className="rounded-[5px] border border-hairline p-3">
-                    <div className="font-mono text-[10px] uppercase tracking-wide text-muted">
+                  <div className="surface-raised rounded-[5px] p-3">
+                    <div className="font-mono text-[10px] uppercase tracking-wide text-fg4">
                       Scoped token
                     </div>
-                    <div className="mt-1 break-all font-mono text-[13px] font-medium text-accent">
+                    <div className="mt-1 break-all font-mono text-[13px] font-medium text-brass-bright">
                       {negotiation.payment.token}
                     </div>
                     <div className="mt-2 grid grid-cols-2 gap-2 text-[12px]">
                       <div>
-                        <div className="text-muted">Amount</div>
-                        <div className="font-mono tabular">
+                        <div className="text-fg4">Amount</div>
+                        <div className="font-mono tabular text-fg">
                           {formatMoney(negotiation.payment.amountCents)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-muted">Status</div>
-                        <div className="font-mono">{negotiation.payment.status}</div>
+                        <div className="text-fg4">Status</div>
+                        <div className="font-mono text-moss-bright">{negotiation.payment.status}</div>
                       </div>
                     </div>
                   </div>
                 ) : (
-                  <p className="text-[13px] text-muted">
+                  <p className="text-[13px] text-fg4">
                     {awaitingApproval
                       ? "Token mints after you Approve."
                       : "Token appears after payment authorization."}
                   </p>
                 )}
 
-                {negotiation?.receipt && (
-                  <div className="rounded-[5px] border border-hairline p-3">
-                    <div className="font-mono text-[10px] uppercase tracking-wide text-muted">
-                      Receipt hash
+                {negotiation?.receipt ? (
+                  <div className="parchment parchment-edge rounded-[4px] px-3 pb-4 pt-3">
+                    <div className="mb-2 flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#7c6f64]">
+                          Verifiable receipt
+                        </div>
+                        <div className="font-display text-[13px] font-semibold text-ink-dark">
+                          Deal seal
+                        </div>
+                      </div>
+                      {(verifyResult?.valid || negotiation.status === "completed") && (
+                        <span className="seal">Verified</span>
+                      )}
                     </div>
-                    <div className="mt-1 break-all font-mono text-[11px]">
+                    <div className="break-all font-mono text-[11px] leading-relaxed text-ink-dark">
                       {negotiation.receipt.receiptHash}
                     </div>
-                    <div className="mt-2 text-[12px] text-muted">
+                    <div className="mt-2 font-mono text-[11px] text-[#665c54]">
                       Deal {shortHash(negotiation.receipt.dealHash)}
                     </div>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void verify()}
-                      className="mt-3 inline-flex items-center gap-1.5 rounded-[5px] border border-hairline bg-surface px-3 py-1.5 text-[12px] font-medium hover:bg-canvas"
+                      className="btn btn-moss mt-3"
                     >
-                      <ShieldCheck className="h-3.5 w-3.5 text-accent" />
+                      <ShieldCheck className="h-3.5 w-3.5" />
                       Verify SHA-256 Hash
                     </button>
                     {verifyResult && (
                       <div
                         className={[
-                          "mt-2 rounded-[5px] px-2.5 py-2 text-[12px]",
+                          "mt-2 rounded-[4px] px-2.5 py-2 font-mono text-[11px]",
                           verifyResult.valid
-                            ? "bg-accent-soft text-accent"
-                            : "bg-crimson-soft text-crimson",
+                            ? "bg-[#98971a]/20 text-[#79740e]"
+                            : "bg-[#cc241d]/15 text-[#9d0006]",
                         ].join(" ")}
                       >
                         {verifyResult.valid
@@ -768,7 +865,7 @@ export function Demo() {
                       </div>
                     )}
                   </div>
-                )}
+                ) : null}
               </div>
             )}
           </div>
@@ -789,12 +886,12 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="font-mono text-[10px] uppercase tracking-wide text-muted">{label}</span>
+      <span className="font-mono text-[10px] uppercase tracking-wide text-fg4">{label}</span>
       <input
         type="number"
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="mt-1 w-full rounded-[5px] border border-hairline bg-surface px-2.5 py-1.5 font-mono text-[13px] tabular outline-none focus:border-ink"
+        className="input-tray mt-1"
       />
     </label>
   );
