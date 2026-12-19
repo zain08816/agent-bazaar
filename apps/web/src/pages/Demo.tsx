@@ -286,12 +286,14 @@ export function Demo() {
   const approvalDetail = negotiation?.steps?.find((s) => s.kind === "approval_required")?.detail;
 
   return (
-    <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6">
-      <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+    <main className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6 sm:py-6">
+      <div className="mb-4 flex flex-col gap-1.5 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted">Live Demo</p>
-          <h1 className="mt-1 text-[1.75rem] font-semibold tracking-tight">Negotiation workbench</h1>
-          <p className="mt-1 max-w-2xl text-[14px] text-muted">
+          <h1 className="mt-0.5 text-[1.5rem] font-semibold tracking-tight sm:text-[1.65rem]">
+            Negotiation workbench
+          </h1>
+          <p className="mt-1 max-w-2xl text-[13px] text-muted sm:text-[14px]">
             Driven by the Go engine over <code className="font-mono text-[12px]">/v1</code>. Merchants
             return binding shortlist quotes; only one winner is paid.
           </p>
@@ -319,8 +321,8 @@ export function Demo() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)_340px]">
-        <aside className="surface flex min-w-0 flex-col rounded-[6px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)_340px] lg:items-stretch">
+        <aside className="surface flex max-h-[calc(100vh-9.5rem)] min-w-0 flex-col rounded-[6px]">
           <div className="border-b border-hairline px-4 py-3">
             <h2 className="text-[13px] font-semibold">Scenario presets</h2>
           </div>
@@ -400,7 +402,7 @@ export function Demo() {
           </div>
         </aside>
 
-        <section className="surface flex max-h-[calc(100vh-7rem)] min-h-[420px] min-w-0 flex-col rounded-[6px] lg:min-h-[560px]">
+        <section className="surface flex max-h-[calc(100vh-9.5rem)] min-h-[380px] min-w-0 flex-col rounded-[6px]">
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-surface px-4 py-3">
             <button
               type="button"
@@ -539,11 +541,11 @@ export function Demo() {
           </div>
 
           {awaitingApproval && approvalTerms && (
-            <div className="shrink-0 border-t border-amber/30 bg-amber-soft px-4 py-3 text-[13px] leading-relaxed text-ink">
+            <div className="shrink-0 border-t border-amber/30 bg-amber-soft px-4 py-2.5 text-[12px] leading-snug text-ink sm:text-[13px]">
               <span className="font-mono text-[10px] uppercase tracking-wide text-amber">
                 Awaiting your approval
               </span>
-              <p className="mt-1 font-medium">
+              <p className="mt-0.5 font-medium">
                 Approve payment to {approvalMerchant} for{" "}
                 <span className="font-mono tabular">{formatMoney(approvalTerms.unitPriceCents)}</span>
                 {approvalTerms.warrantyMonths != null && (
@@ -554,7 +556,6 @@ export function Demo() {
                 )}
                 ?
               </p>
-              {approvalDetail && <p className="mt-1 text-[12px] text-muted">{approvalDetail}</p>}
             </div>
           )}
 
@@ -568,7 +569,7 @@ export function Demo() {
           )}
         </section>
 
-        <aside className="surface flex min-h-[320px] min-w-0 flex-col rounded-[6px] lg:min-h-[560px]">
+        <aside className="surface flex max-h-[calc(100vh-9.5rem)] min-h-[280px] min-w-0 flex-col rounded-[6px]">
           <div className="flex border-b border-hairline">
             {(
               [
