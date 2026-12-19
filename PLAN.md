@@ -178,24 +178,26 @@ agent-bazaar/
 - [x] JSON schemas for offer + goods terms
 - [x] Python `NegotiationSession` state machine (happy path + turn tests)
 - [x] GitHub repo public
-- [ ] JSON schemas for accept / reject / withdraw / deal-record
-- [ ] Schema validation + deal hashing in `packages/protocol`
-- [ ] Mandate + merchant policy types; expand session tests
+- [x] JSON schemas for accept / reject / withdraw / deal-record
+- [x] Deal hashing in `packages/protocol` (+ mandate/policy types)
+- [x] Expanded session tests (reject, mandate/policy, currency lock, deal hash)
 
-### Phase 1 — Two agents, one deal (**build next**)
+### Phase 1 — Two agents, one deal
 
-- [ ] Merchant agent (A2A server + Bazaar extension + hardcoded catalog + floor policy)
-- [ ] Buyer agent (A2A client + mandate parser; rule-based strategy)
-- [ ] CLI demo: `buy headphones --max 8000 --warranty 24`
-- [ ] Deal Record artifact (SHA-256 of canonical JSON, both agent IDs)
-- [ ] Stretch: second merchant with a different floor, same CLI run
+- [x] Merchant agent (runtime + FastAPI negotiate endpoint + Agent Card + floor policy)
+- [x] Buyer agent (mandate + rule-based strategy)
+- [x] CLI demo: `run_negotiation.py --max-cents 8000 --warranty 24`
+- [x] Deal Record artifact (SHA-256 of canonical JSON, both agent IDs)
+- [x] Stretch: three merchants with different floors in one CLI run
+- [x] Marketing/docs website with live in-browser demo (`apps/web`)
 
 ### Phase 2 — Mini marketplace
 
-- [ ] Directory service: register merchants, search by SKU/tag
-- [ ] 3 merchant agents with different policies (premium / discounter / warranty-focused)
-- [ ] Parallel negotiations in one `contextId`; buyer picks winner
-- [ ] Simple web UI: offer timeline + mandate display
+- [x] Directory service: register merchants, search by SKU/tag (FastAPI stub)
+- [x] 3 merchant agents with different policies (premium / discounter / warranty-focused)
+- [x] Parallel negotiations in one `contextId`; buyer picks winner
+- [x] Web UI: offer timeline + mandate display (site live demo)
+- [ ] Wire CLI buyer to HTTP directory + remote merchant `/negotiate` (today: in-process)
 
 ### Phase 3 — Human in the loop
 

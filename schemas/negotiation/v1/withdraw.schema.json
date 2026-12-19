@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-bazaar:negotiation:v1:withdraw",
+  "title": "WithdrawAct",
+  "type": "object",
+  "required": [
+    "schema",
+    "actId",
+    "sessionId",
+    "round",
+    "sequence",
+    "timestamp",
+    "payload"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "urn:agent-bazaar:negotiation:v1:withdraw"
+    },
+    "actId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "inReplyTo": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "round": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

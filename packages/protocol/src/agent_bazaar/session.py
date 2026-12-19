@@ -65,6 +65,8 @@ class NegotiationSession:
     latest_offer_act_id: str | None = None
     transcript: list[NegotiationAct] = field(default_factory=list)
     accepted_terms: GoodsTerms | None = None
+    currency: str | None = None
+    sku: str | None = None
 
     def apply(self, act: NegotiationAct) -> None:
         if self.state in {
@@ -131,6 +133,15 @@ class NegotiationSession:
 
         if act.terms is None:
             raise ProtocolError("INVALID_ACT", "Offer acts require terms")
+
+        if self.currency is None:
+            self.currency = act.terms.currency
+            self.sku = act.terms.sku
+        else:
+            if act.terms.currency != self.currency:
+                raise ProtocolError("INVALID_ACT", "Currency immutable after first offer")
+            if act.terms.sku != self.sku:
+                raise ProtocolError("INVALID_ACT", "SKU immutable after first offer")
 
         self._commit(act)
         self.latest_offer_act_id = act.act_id
