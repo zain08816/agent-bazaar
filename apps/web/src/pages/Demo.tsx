@@ -283,7 +283,6 @@ export function Demo() {
   const approvalTerms =
     negotiation?.steps?.find((s) => s.kind === "approval_required")?.terms ??
     negotiation?.winnerTerms;
-  const approvalDetail = negotiation?.steps?.find((s) => s.kind === "approval_required")?.detail;
 
   return (
     <main className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6 sm:py-6">
