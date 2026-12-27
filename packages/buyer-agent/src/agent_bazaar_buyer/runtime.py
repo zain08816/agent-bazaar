@@ -9,7 +9,6 @@ from agent_bazaar import (
     GoodsTerms,
     NegotiationSession,
     SessionState,
-    act_from_wire,
     build_deal_record,
     make_act,
     verify_deal_record_hash,

@@ -1,54 +1,85 @@
 # Agent Bazaar
 
-A marketplace where buyer agents discover merchant agents and **negotiate price and terms** using [A2A](https://a2a-protocol.org/) plus a thin negotiation extension.
+Agent Bazaar is an open-source toolkit for negotiating prices and terms between buyer and merchant agents. It includes a negotiation protocol, rule-based agents, a merchant directory, and command-line and web demos.
 
-> Checkout protocols buy at list price. Agent Bazaar talks you down.
+A buyer agent receives a mandate specifying a product, a maximum price, and required terms such as a minimum warranty. It negotiates with several merchants, each with its own pricing policy, and selects the lowest-priced offer that satisfies the mandate. If the selected price exceeds the buyer's automatic approval threshold, the negotiation pauses for human approval. A successful negotiation ends with a deal record containing the agreed terms and a SHA-256 hash.
 
-## Status
-
-**v1 demo ready** — protocol package, three merchant personas, buyer agent, CLI demo, and marketing/docs site. Not production-ready (no payments, no public multi-tenant hosting).
-
-**North star:** Structured offers bind; chat persuades. Parallel haggling under one shopping-trip `contextId`. Matching Deal Record hashes on accept.
+> Agent Bazaar is experimental software. The protocol and APIs may change before a stable release.
 
 ## Quick start
 
+The command-line demo and server require Go 1.22 or later. The Go module uses only the standard library.
+
 ```bash
-# Negotiation CLI (three merchants, one mandate)
-PYTHONPATH=packages/protocol/src:packages/merchant-agent/src:packages/buyer-agent/src:apps/demo \
-  python apps/demo/run_negotiation.py --sku WH-1000XM5 --max-cents 8000 --warranty 24
-
-# Protocol tests
-cd packages/protocol && PYTHONPATH=src python3 -m pytest tests/ -q
-
-# Website
-cd apps/web && npm install && npm run dev
+git clone https://github.com/zain08816/agent-bazaar.git
+cd agent-bazaar
+go run ./cmd/agent-bazaar demo
 ```
 
-See [docs/quickstart.md](./docs/quickstart.md).
+This runs a negotiation with three sample merchants for a pair of headphones. To try human approval:
 
-## What this is
+```bash
+go run ./cmd/agent-bazaar demo --scenario needs-approval
+go run ./cmd/agent-bazaar demo --scenario needs-approval --approve
+```
 
-- **Directory** — find merchant agents and what they sell
-- **Bazaar negotiation profile** — structured offers/counters/accepts in A2A-shaped `data` parts
-- **Buyer + merchant agents** — deterministic strategy + policy (LLM optional later)
-- **Deal record** — canonical hash of what both sides agreed to
-- **Website** — product story + in-browser live negotiation demo
+To run the web demo, start the server:
 
-## What this is not (yet)
+```bash
+go run ./cmd/agent-bazaar serve
+```
 
-- Real payments
-- Legal contracts
-- A2CN implementation
-- A public hosted multi-tenant marketplace
+In another terminal, with Node.js 22.12 or later:
 
-## Docs
+```bash
+cd apps/web
+npm ci
+npm run dev
+```
 
-- [Project plan](./PLAN.md)
-- [Quickstart](./docs/quickstart.md)
-- [Architecture & diagrams](./docs/architecture.md)
-- [Negotiation protocol v1](./docs/protocol.md)
-- [Contributing](./CONTRIBUTING.md)
+Open http://localhost:5173. See the [quickstart guide](docs/quickstart.md) for more options.
+
+## How it works
+
+1. The buyer receives a mandate defining the acceptable product, price, and terms.
+2. The buyer negotiates separately with each merchant using structured offers and counteroffers.
+3. The buyer selects the eligible offer with the lowest unit price, breaking ties by longer warranty and then faster shipping.
+4. After any required approval, the engine creates a deal record for the selected offer.
+
+The original design uses the [Agent2Agent (A2A) protocol](https://a2a-protocol.org/) with a negotiation extension. The current implementations run negotiations in process and expose their own HTTP APIs. A2A transport is on the [roadmap](docs/roadmap.md).
+
+## Repository layout
+
+| Directory | Description |
+| --- | --- |
+| [`cmd/agent-bazaar`](cmd/agent-bazaar) | Go command-line demo and HTTP server |
+| [`pkg/agentbazaar`](pkg/agentbazaar) | Go negotiation protocol, mandates, merchant policies, and deal records |
+| [`internal/engine`](internal/engine) | Multi-merchant negotiation engine and demo scenarios |
+| [`internal/merchants`](internal/merchants) | Sample merchant agents and pricing strategies |
+| [`internal/api`](internal/api) | HTTP API used by the web app |
+| [`apps/web`](apps/web) | Project website, documentation, and interactive demo |
+| [`packages`](packages) | Original Python implementation of the protocol, agents, and directory |
+| [`apps/demo`](apps/demo) | Python command-line demo |
+| [`schemas/negotiation/v1`](schemas/negotiation/v1) | JSON Schema definitions for goods terms, deal records, and Python negotiation messages |
+
+## Documentation
+
+- [Quickstart](docs/quickstart.md)
+- [Architecture](docs/architecture.md)
+- [Negotiation protocol](docs/protocol.md)
+- [HTTP API](docs/http-api.md)
+- [Python implementation](docs/python/README.md)
+- [Roadmap](docs/roadmap.md)
+
+## Development
+
+```bash
+go test ./...
+go vet ./...
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing instructions.
 
 ## License
 
-Apache-2.0
+Agent Bazaar is licensed under the [Apache License 2.0](LICENSE).

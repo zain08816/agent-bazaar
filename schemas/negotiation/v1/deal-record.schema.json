@@ -31,7 +31,7 @@
       "minLength": 1
     },
     "terms": {
-      "$ref": "goods-terms.schema.json"
+      "$ref": "urn:agent-bazaar:negotiation:v1:goods-terms"
     },
     "parties": {
       "type": "object",

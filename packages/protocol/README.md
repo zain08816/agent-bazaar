@@ -1,8 +1,12 @@
-# agent-bazaar-protocol
+# Agent Bazaar protocol
 
-Pure Python negotiation state machine, mandates, merchant policy, and Deal Record hashing.
+A Python library containing the negotiation state machine, buyer mandates, merchant policies, message serialization, and deal record hashing. It depends only on the Python standard library.
+
+From the repository root:
 
 ```bash
-cd packages/protocol
-PYTHONPATH=src python3 -m pytest tests/ -q
+python -m pip install -e "./packages/protocol[dev]"
+python -m pytest packages/protocol/tests -q
 ```
+
+See the [protocol documentation](../../docs/python/protocol.md) for message formats and negotiation rules.

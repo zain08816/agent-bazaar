@@ -2,49 +2,89 @@
 
 ## Requirements
 
-- Python 3.11+
-- Node 20+ (website only)
+- Go 1.22 or later
+- Node.js 22.12 or later, for the web app
 
-## Run the negotiation demo
+Run the following commands from the repository root unless stated otherwise.
 
-```bash
-cd /path/to/agent-bazaar
-PYTHONPATH=packages/protocol/src:packages/merchant-agent/src:packages/buyer-agent/src:apps/demo \
-  python apps/demo/run_negotiation.py --max-cents 8000 --warranty 24
-```
-
-You should see an offer timeline across three merchants and a winner with a Deal Record hash.
-
-## Run protocol tests
+## Command-line demo
 
 ```bash
-cd packages/protocol
-PYTHONPATH=src python3 -m pytest tests/ -q
+go run ./cmd/agent-bazaar demo
 ```
 
-## Run the website
+| Option | Default | Description |
+| --- | --- | --- |
+| `--scenario` | `within-mandate` | Scenario to run |
+| `--json` | Off | Print the full negotiation as JSON |
+| `--approve` | Off | Approve the selected offer if human approval is required |
+
+| Scenario | Outcome |
+| --- | --- |
+| `within-mandate` | Completes automatically and creates a deal record |
+| `needs-approval` | Requires human approval before creating a deal record |
+| `hard-cap-exceeded` | Ends without a deal because every merchant's minimum price exceeds the maximum |
+| `expired-mandate` | Rejects the negotiation because the mandate has expired |
+| `unknown-agent` | Rejects the negotiation because the buyer is not permitted by the mandate |
+
+The command exits with status `1` if the negotiation does not complete, including when approval is still required.
+
+```bash
+go run ./cmd/agent-bazaar demo --scenario needs-approval --approve --json
+```
+
+## Web demo
+
+Start the server:
+
+```bash
+go run ./cmd/agent-bazaar serve
+```
+
+The server listens on `127.0.0.1:8080` by default. In a second terminal:
 
 ```bash
 cd apps/web
-npm install
+npm ci
 npm run dev
 ```
 
-Open the printed localhost URL. Use **Run negotiation** on the Live demo section.
+Open http://localhost:5173/demo. The Vite development server proxies `/v1` requests to port 8080.
 
-## Optional HTTP services
-
-Directory:
+To serve the built web app directly from the Go server:
 
 ```bash
-PYTHONPATH=packages/directory/src \
-  uvicorn agent_bazaar_directory.app:app --port 8000
+cd apps/web
+npm ci
+npm run build
+cd ../..
+go run ./cmd/agent-bazaar serve --static apps/web/dist
 ```
 
-Merchant:
+Open http://127.0.0.1:8080.
+
+## HTTP example
+
+With the server running:
 
 ```bash
-BAZAAR_STYLE=budget PORT=8002 \
-PYTHONPATH=packages/protocol/src:packages/merchant-agent/src \
-  uvicorn agent_bazaar_merchant.app:app --port 8002
+curl -s http://127.0.0.1:8080/v1/merchants
+curl -s -X POST http://127.0.0.1:8080/v1/negotiations \
+  -H 'Content-Type: application/json' \
+  -d '{"scenarioId":"within-mandate","autoRun":true}'
 ```
+
+See the [HTTP API reference](http-api.md) for all endpoints.
+
+## Building the binary
+
+```bash
+go build -o agent-bazaar ./cmd/agent-bazaar
+./agent-bazaar help
+```
+
+Use `serve --addr` to change the listening address.
+
+## Python implementation
+
+The original Python command-line demo and services are documented in the [Python guide](python/README.md).

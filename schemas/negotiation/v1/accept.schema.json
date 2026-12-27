@@ -46,6 +46,10 @@
       "type": ["string", "null"],
       "format": "date-time"
     },
+    "sender": {
+      "type": "string",
+      "enum": ["buyer", "merchant"]
+    },
     "payload": {
       "type": "object",
       "additionalProperties": false,

@@ -115,6 +115,8 @@ class NegotiationSession:
                 raise ProtocolError("SESSION_WRONG_STATE", "Offer only allowed in ACTIVE")
             if act.sender != self.initiator:
                 raise ProtocolError("NOT_YOUR_TURN", "Only initiator may send opening offer")
+            if act.terms is None:
+                raise ProtocolError("INVALID_ACT", "Offer acts require terms")
             self.round = 1
             self.state = SessionState.NEGOTIATING
             receiver: Party = "merchant" if act.sender == "buyer" else "buyer"
@@ -125,14 +127,13 @@ class NegotiationSession:
             self._assert_turn(act.sender)
             if act.in_reply_to != self.latest_offer_act_id:
                 raise ProtocolError("INVALID_REPLY", "inReplyTo must reference latest offer")
-            self.round += 1
-            if self.round > self.max_rounds:
+            if self.round + 1 > self.max_rounds:
                 raise ProtocolError("MAX_ROUNDS", "Maximum negotiation rounds exceeded")
+            if act.terms is None:
+                raise ProtocolError("INVALID_ACT", "Offer acts require terms")
+            self.round += 1
             receiver = "merchant" if act.sender == "buyer" else "buyer"
             self.current_turn = receiver
-
-        if act.terms is None:
-            raise ProtocolError("INVALID_ACT", "Offer acts require terms")
 
         if self.currency is None:
             self.currency = act.terms.currency
