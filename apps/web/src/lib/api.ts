@@ -1,7 +1,7 @@
-import type { Mandate, Merchant, Negotiation, Receipt, Scenario } from "./types";
+import type { Mandate, Merchant, Negotiation, DealRecord, Scenario } from "./types";
 
 export class ApiUnavailableError extends Error {
-  constructor(message = "Agent Pay API is not reachable") {
+  constructor(message = "Unable to connect to the Agent Bazaar API") {
     super(message);
     this.name = "ApiUnavailableError";
   }
@@ -88,14 +88,14 @@ export function declineNegotiation(id: string) {
   return request<Negotiation>(`/v1/negotiations/${id}/decline`, { method: "POST" });
 }
 
-export function verifyReceipt(receipt: Receipt) {
+export function verifyDeal(deal: DealRecord) {
   return request<{
     valid: boolean;
-    receiptHash: string;
+    recordHash: string;
     computedHash: string;
     verifiedAt: string;
-  }>("/v1/receipts/verify", {
+  }>("/v1/deals/verify", {
     method: "POST",
-    body: JSON.stringify({ receipt }),
+    body: JSON.stringify({ deal }),
   });
 }

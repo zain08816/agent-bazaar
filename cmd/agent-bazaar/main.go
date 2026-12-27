@@ -1,4 +1,4 @@
-// Command agentpay is the Agent Pay CLI: serve the HTTP API and run terminal demos.
+// Command agent-bazaar is the Agent Bazaar CLI: serve the HTTP API and run terminal demos.
 package main
 
 import (
@@ -13,7 +13,7 @@ import (
 
 	"github.com/zain08816/agent-bazaar/internal/api"
 	"github.com/zain08816/agent-bazaar/internal/engine"
-	"github.com/zain08816/agent-bazaar/pkg/agentpay"
+	"github.com/zain08816/agent-bazaar/pkg/agentbazaar"
 )
 
 func main() {
@@ -36,24 +36,24 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Fprintf(os.Stderr, `Agent Pay — negotiate and pay within mandate limits, with a verifiable receipt.
+	fmt.Fprintf(os.Stderr, `Agent Bazaar — negotiate prices and terms between buyer and merchant agents.
 
 Usage:
-  agentpay serve [--addr :8080] [--static apps/web/dist]
-  agentpay demo [--scenario within-mandate] [--json] [--approve]
+  agent-bazaar serve [--addr 127.0.0.1:8080] [--static apps/web/dist]
+  agent-bazaar demo [--scenario within-mandate] [--json] [--approve]
 
 Scenarios:
-  within-mandate       auto-pay happy path
-  needs-approval       pauses for human consent (use --approve in CLI)
-  hard-cap-exceeded    every deal breaks the hard max
-  expired-mandate      mandate already expired
-  unknown-agent        buyer agent not on allow-list
+  within-mandate       complete a negotiation automatically
+  needs-approval       request human approval (use --approve to approve)
+  hard-cap-exceeded    all offers exceed the maximum price
+  expired-mandate      mandate has expired
+  unknown-agent        buyer agent is not permitted by the mandate
 `)
 }
 
 func cmdServe(args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	addr := fs.String("addr", ":8080", "listen address")
+	addr := fs.String("addr", "127.0.0.1:8080", "listen address")
 	static := fs.String("static", "", "optional directory of built web assets (apps/web/dist)")
 	_ = fs.Parse(args)
 
@@ -82,7 +82,7 @@ func cmdServe(args []string) int {
 		})
 	}
 
-	fmt.Printf("Agent Pay listening on http://127.0.0.1%s\n", normalizeAddr(*addr))
+	fmt.Printf("Agent Bazaar listening on %s\n", *addr)
 	fmt.Printf("  GET  /v1/health\n")
 	fmt.Printf("  GET  /v1/scenarios\n")
 	fmt.Printf("  POST /v1/negotiations\n")
@@ -96,18 +96,11 @@ func cmdServe(args []string) int {
 	return 0
 }
 
-func normalizeAddr(addr string) string {
-	if strings.HasPrefix(addr, ":") {
-		return addr
-	}
-	return addr
-}
-
 func cmdDemo(args []string) int {
 	fs := flag.NewFlagSet("demo", flag.ExitOnError)
 	scenario := fs.String("scenario", string(engine.ScenarioWithinMandate), "scenario preset id")
 	asJSON := fs.Bool("json", false, "print machine-readable JSON")
-	approve := fs.Bool("approve", true, "auto-approve when scenario pauses for consent")
+	approve := fs.Bool("approve", false, "approve the deal if human approval is required")
 	_ = fs.Parse(args)
 
 	eng := engine.New()
@@ -128,13 +121,13 @@ func cmdDemo(args []string) int {
 		return 1
 	}
 
-	fmt.Println("Agent Pay — demo")
+	fmt.Println("Agent Bazaar — negotiation demo")
 	fmt.Println(strings.Repeat("=", 48))
 	fmt.Printf("Scenario:  %s\n", n.ScenarioID)
 	fmt.Printf("Mandate:   %s · max %s · auto ≤ %s · warranty ≥ %d mo\n",
 		n.Mandate.SKU,
-		agentpay.FormatMoney(n.Mandate.MaxUnitPriceCents),
-		agentpay.FormatMoney(n.Mandate.AutoApproveMaxCents),
+		agentbazaar.FormatMoney(n.Mandate.MaxUnitPriceCents),
+		agentbazaar.FormatMoney(n.Mandate.AutoApproveMaxCents),
 		n.Mandate.MinWarrantyMonths,
 	)
 	fmt.Printf("Buyer:     %s\n", n.BuyerAgentID)
@@ -153,14 +146,15 @@ func cmdDemo(args []string) int {
 		}
 	}
 	fmt.Println()
-	if n.Payment != nil {
-		fmt.Printf("Token:     %s\n", n.Payment.Token)
-		fmt.Printf("Amount:    %s %s\n", agentpay.FormatMoney(n.Payment.AmountCents), n.Payment.Currency)
+	if n.Deal != nil {
+		t := n.Deal.Terms
+		fmt.Printf("Agreed price: %s %s\n", agentbazaar.FormatMoney(t.UnitPriceCents), t.Currency)
+		fmt.Printf("Deal record:  %s\n", n.Deal.RecordHash)
+		ok, _, err := agentbazaar.VerifyDealRecord(n.Deal)
+		fmt.Printf("Hash verified: %v\n", err == nil && ok)
 	}
-	if n.Receipt != nil {
-		fmt.Printf("Receipt:   %s\n", n.Receipt.ReceiptHash)
-		ok, _, _ := agentpay.VerifyReceipt(n.Receipt)
-		fmt.Printf("Verified:  %v\n", ok)
+	if n.Status == engine.StatusApprovalRequired {
+		fmt.Println("Run again with --approve to approve this deal.")
 	}
 	if n.Error != nil {
 		fmt.Printf("Error:     %s — %s\n", n.Error.Code, n.Error.Message)

@@ -16,7 +16,7 @@ const endpoints = [
   {
     method: "GET",
     path: "/v1/merchants",
-    desc: "List merchant stalls and transparent policies.",
+    desc: "Discover merchants and their policies. Optional query parameters: sku and q.",
     status: "200",
   },
   {
@@ -46,19 +46,19 @@ const endpoints = [
   {
     method: "POST",
     path: "/v1/negotiations/{id}/approve",
-    desc: "Human consent — mint scoped token + receipt.",
+    desc: "Approve the selected offer and create a deal record.",
     status: "200",
   },
   {
     method: "POST",
     path: "/v1/negotiations/{id}/decline",
-    desc: "Human decline — no payment minted.",
+    desc: "Decline the selected offer and end the negotiation.",
     status: "200",
   },
   {
     method: "POST",
-    path: "/v1/receipts/verify",
-    desc: "Recompute SHA-256 over canonical receipt payload. Body: { receipt }.",
+    path: "/v1/deals/verify",
+    desc: "Recompute the SHA-256 hash of a deal record. Body: { deal }.",
     status: "200",
   },
 ];

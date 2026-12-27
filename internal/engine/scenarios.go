@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/zain08816/agent-bazaar/internal/merchants"
-	"github.com/zain08816/agent-bazaar/pkg/agentpay"
+	"github.com/zain08816/agent-bazaar/pkg/agentbazaar"
 )
 
 // ScenarioID identifies a demo preset.
@@ -20,12 +20,12 @@ const (
 
 // Scenario is a named demo preset with a starting mandate.
 type Scenario struct {
-	ID          ScenarioID       `json:"id"`
-	Name        string           `json:"name"`
-	Description string           `json:"description"`
-	Expected    string           `json:"expectedOutcome"`
-	Mandate     agentpay.Mandate `json:"mandate"`
-	BuyerAgentID string          `json:"buyerAgentId"`
+	ID           ScenarioID          `json:"id"`
+	Name         string              `json:"name"`
+	Description  string              `json:"description"`
+	Expected     string              `json:"expectedOutcome"`
+	Mandate      agentbazaar.Mandate `json:"mandate"`
+	BuyerAgentID string              `json:"buyerAgentId"`
 }
 
 // Scenarios returns the five interactive demo presets.
@@ -34,12 +34,12 @@ func Scenarios(now time.Time) []Scenario {
 	expired := now.Add(-2 * time.Hour)
 	return []Scenario{
 		{
-			ID:          ScenarioWithinMandate,
-			Name:        "Within mandate — auto-pay",
-			Description: "Price lands under the auto-approve soft cap. Negotiation completes and a scoped token is minted automatically.",
-			Expected:    "completed + payment minted",
+			ID:           ScenarioWithinMandate,
+			Name:         "Within mandate — automatic acceptance",
+			Description:  "The selected offer is within the automatic approval threshold, and the negotiation completes with a deal record.",
+			Expected:     "completed with a deal record",
 			BuyerAgentID: "buyer-demo-001",
-			Mandate: agentpay.Mandate{
+			Mandate: agentbazaar.Mandate{
 				SKU:                 merchants.DefaultSKU,
 				MaxUnitPriceCents:   8500,
 				AutoApproveMaxCents: 8000,
@@ -52,12 +52,12 @@ func Scenarios(now time.Time) []Scenario {
 			},
 		},
 		{
-			ID:          ScenarioNeedsApproval,
-			Name:        "Over soft limit — human approval",
-			Description: "Best deal is above the auto-approve soft cap but within the hard max. Flow pauses for Approve / Decline.",
-			Expected:    "approval_required → approve → payment",
+			ID:           ScenarioNeedsApproval,
+			Name:         "Human approval required",
+			Description:  "The best offer exceeds the automatic approval threshold but is within the maximum price. Approve or decline the deal.",
+			Expected:     "approval_required → approve → deal record",
 			BuyerAgentID: "buyer-demo-001",
-			Mandate: agentpay.Mandate{
+			Mandate: agentbazaar.Mandate{
 				SKU:                 merchants.DefaultSKU,
 				MaxUnitPriceCents:   9000,
 				AutoApproveMaxCents: 7000, // below every merchant floor → winner always needs consent
@@ -70,12 +70,12 @@ func Scenarios(now time.Time) []Scenario {
 			},
 		},
 		{
-			ID:          ScenarioHardCap,
-			Name:        "Hard cap exceeded — declined",
-			Description: "Mandate hard max is below every merchant floor. Negotiation ends with MANDATE_EXCEEDED.",
-			Expected:    "rejected with MANDATE_EXCEEDED",
+			ID:           ScenarioHardCap,
+			Name:         "Maximum price exceeded",
+			Description:  "The maximum price is below every merchant's minimum price. The negotiation ends without a deal.",
+			Expected:     "rejected with MANDATE_EXCEEDED",
 			BuyerAgentID: "buyer-demo-001",
-			Mandate: agentpay.Mandate{
+			Mandate: agentbazaar.Mandate{
 				SKU:                 merchants.DefaultSKU,
 				MaxUnitPriceCents:   7000,
 				AutoApproveMaxCents: 6500,
@@ -88,12 +88,12 @@ func Scenarios(now time.Time) []Scenario {
 			},
 		},
 		{
-			ID:          ScenarioExpired,
-			Name:        "Expired mandate — rejected",
-			Description: "Mandate expiry is in the past. Engine rejects before payment with MANDATE_EXPIRED.",
-			Expected:    "rejected with MANDATE_EXPIRED",
+			ID:           ScenarioExpired,
+			Name:         "Expired mandate — rejected",
+			Description:  "The mandate has expired, so the negotiation is rejected.",
+			Expected:     "rejected with MANDATE_EXPIRED",
 			BuyerAgentID: "buyer-demo-001",
-			Mandate: agentpay.Mandate{
+			Mandate: agentbazaar.Mandate{
 				SKU:                 merchants.DefaultSKU,
 				MaxUnitPriceCents:   9000,
 				AutoApproveMaxCents: 8500,
@@ -107,12 +107,12 @@ func Scenarios(now time.Time) []Scenario {
 			},
 		},
 		{
-			ID:          ScenarioUnknownAgent,
-			Name:        "Unknown agent — blocked",
-			Description: "Buyer agent ID is not on the mandate allow-list. Engine returns AGENT_UNREGISTERED.",
-			Expected:    "rejected with AGENT_UNREGISTERED",
+			ID:           ScenarioUnknownAgent,
+			Name:         "Unknown agent — blocked",
+			Description:  "The buyer agent is not permitted by the mandate, so the negotiation is rejected.",
+			Expected:     "rejected with AGENT_UNREGISTERED",
 			BuyerAgentID: "buyer-unknown-999",
-			Mandate: agentpay.Mandate{
+			Mandate: agentbazaar.Mandate{
 				SKU:                 merchants.DefaultSKU,
 				MaxUnitPriceCents:   9000,
 				AutoApproveMaxCents: 8500,

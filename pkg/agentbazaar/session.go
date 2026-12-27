@@ -1,7 +1,17 @@
-package agentpay
+package agentbazaar
 
 // Apply applies a structured act to the negotiation session state machine.
 func (s *NegotiationSession) Apply(act Act) error {
+	// Apply changes to a copy so that an invalid act leaves the session unchanged.
+	next := *s
+	if err := next.apply(act); err != nil {
+		return err
+	}
+	*s = next
+	return nil
+}
+
+func (s *NegotiationSession) apply(act Act) error {
 	switch s.State {
 	case StateCompleted, StateRejected, StateWithdrawn, StateExpired, StateDeclined:
 		return &APIError{Code: ErrSessionTerminal, Message: "Session is " + string(s.State)}

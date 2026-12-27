@@ -22,9 +22,9 @@ export function ServerBanner() {
 
   return (
     <div className="border-b border-terracotta/40 bg-bg1 px-4 py-2.5 text-center text-[13px] text-parchment-light">
-      Bazaar API offline. Light the lanterns with{" "}
+      The Agent Bazaar API is unavailable. Start it with{" "}
       <code className="rounded-[3px] border border-bg2 bg-bg0h px-1.5 py-0.5 font-mono text-[12px] text-brass-bright">
-        go run ./cmd/agentpay serve
+        go run ./cmd/agent-bazaar serve
       </code>{" "}
       then refresh.
     </div>

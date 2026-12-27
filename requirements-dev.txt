@@ -1,0 +1,6 @@
+-e ./packages/protocol[dev]
+-e ./packages/merchant-agent
+-e ./packages/buyer-agent
+-e ./packages/directory
+jsonschema>=4.18
+ruff>=0.6

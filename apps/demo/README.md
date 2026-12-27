@@ -1,11 +1,11 @@
-# Demo CLI
+# Command-line demo
 
-In-process shopping trip: one buyer agent negotiates with three merchant personas.
+This demo runs a negotiation between one buyer agent and three sample merchants in a single process. It requires Python 3.11 or later.
+
+From the repository root:
 
 ```bash
-# from repo root
-PYTHONPATH=packages/protocol/src:packages/merchant-agent/src:packages/buyer-agent/src:apps/demo \
-  python apps/demo/run_negotiation.py --sku WH-1000XM5 --max-cents 8000 --warranty 24
+python3 apps/demo/run_negotiation.py --sku WH-1000XM5 --max-cents 8000 --warranty 24
 ```
 
-Add `--json` for a machine-readable timeline + deal record.
+Add `--json` to print the negotiation timeline and selected deal as JSON. The sample merchant catalog is defined in [`catalogs.py`](catalogs.py). See the [quickstart](../../docs/python/README.md) for all command-line options.

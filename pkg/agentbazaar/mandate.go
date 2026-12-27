@@ -1,4 +1,4 @@
-package agentpay
+package agentbazaar
 
 import (
 	"fmt"

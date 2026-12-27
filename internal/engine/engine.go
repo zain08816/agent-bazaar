@@ -1,5 +1,5 @@
 // Package engine implements deterministic multi-merchant negotiation,
-// mandate/policy checks, human approval, scoped payment minting, and receipts.
+// mandate checks, human approval, and deal records.
 package engine
 
 import (
@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/zain08816/agent-bazaar/internal/merchants"
-	"github.com/zain08816/agent-bazaar/pkg/agentpay"
+	"github.com/zain08816/agent-bazaar/pkg/agentbazaar"
 )
 
 // StepKind classifies a timeline step for the demo UI.
@@ -27,8 +27,7 @@ const (
 	StepApprovalRequired StepKind = "approval_required"
 	StepApproved         StepKind = "approved"
 	StepDeclined         StepKind = "declined"
-	StepPaymentMinted    StepKind = "payment_minted"
-	StepReceipt          StepKind = "receipt"
+	StepDeal             StepKind = "deal-record"
 	StepError            StepKind = "error"
 	StepSelectWinner     StepKind = "select_winner"
 	StepDone             StepKind = "done"
@@ -36,53 +35,50 @@ const (
 
 // Step is one explainable unit of progress in a negotiation.
 type Step struct {
-	Index        int                   `json:"index"`
-	Kind         StepKind              `json:"kind"`
-	MerchantID   string                `json:"merchantId,omitempty"`
-	MerchantName string                `json:"merchantName,omitempty"`
-	Summary      string                `json:"summary"`
-	Detail       string                `json:"detail,omitempty"`
-	Act          *agentpay.Act         `json:"act,omitempty"`
-	Terms        *agentpay.GoodsTerms  `json:"terms,omitempty"`
-	Checks       []agentpay.PolicyCheck `json:"checks,omitempty"`
-	Error        *agentpay.APIError    `json:"error,omitempty"`
-	Payload      map[string]any        `json:"payload,omitempty"`
+	Index        int                       `json:"index"`
+	Kind         StepKind                  `json:"kind"`
+	MerchantID   string                    `json:"merchantId,omitempty"`
+	MerchantName string                    `json:"merchantName,omitempty"`
+	Summary      string                    `json:"summary"`
+	Detail       string                    `json:"detail,omitempty"`
+	Act          *agentbazaar.Act          `json:"act,omitempty"`
+	Terms        *agentbazaar.GoodsTerms   `json:"terms,omitempty"`
+	Checks       []agentbazaar.PolicyCheck `json:"checks,omitempty"`
+	Error        *agentbazaar.APIError     `json:"error,omitempty"`
+	Payload      map[string]any            `json:"payload,omitempty"`
 }
 
 // NegotiationStatus is the aggregate lifecycle for a shopping trip.
 type NegotiationStatus string
 
 const (
-	StatusRunning           NegotiationStatus = "running"
-	StatusApprovalRequired  NegotiationStatus = "approval_required"
-	StatusCompleted         NegotiationStatus = "completed"
-	StatusRejected          NegotiationStatus = "rejected"
-	StatusDeclined          NegotiationStatus = "declined"
+	StatusRunning          NegotiationStatus = "running"
+	StatusApprovalRequired NegotiationStatus = "approval_required"
+	StatusCompleted        NegotiationStatus = "completed"
+	StatusRejected         NegotiationStatus = "rejected"
+	StatusDeclined         NegotiationStatus = "declined"
 )
 
 // Negotiation is a multi-merchant shopping trip under one mandate.
 type Negotiation struct {
-	ID               string                     `json:"id"`
-	ContextID        string                     `json:"contextId"`
-	ScenarioID       ScenarioID                 `json:"scenarioId,omitempty"`
-	Status           NegotiationStatus          `json:"status"`
-	Mandate          agentpay.Mandate           `json:"mandate"`
-	BuyerAgentID     string                     `json:"buyerAgentId"`
-	IdempotencyKey   string                     `json:"idempotencyKey,omitempty"`
-	CreatedAt        time.Time                  `json:"createdAt"`
-	UpdatedAt        time.Time                  `json:"updatedAt"`
-	Steps            []Step                     `json:"steps"`
-	Cursor           int                        `json:"cursor"` // next step index to reveal (for step-by-step)
-	PendingSteps     []Step                     `json:"-"`
-	Sessions         map[string]*agentpay.NegotiationSession `json:"sessions,omitempty"`
-	WinnerMerchantID string                     `json:"winnerMerchantId,omitempty"`
-	WinnerTerms      *agentpay.GoodsTerms       `json:"winnerTerms,omitempty"`
-	Payment          *agentpay.PaymentAuthorization `json:"payment,omitempty"`
-	Ledger           *agentpay.LedgerEntry      `json:"ledger,omitempty"`
-	Receipt          *agentpay.Receipt          `json:"receipt,omitempty"`
-	Webhook          map[string]any             `json:"webhook,omitempty"`
-	Error            *agentpay.APIError         `json:"error,omitempty"`
-	PlainEnglish     string                     `json:"plainEnglish,omitempty"`
+	ID               string                                     `json:"id"`
+	ContextID        string                                     `json:"contextId"`
+	ScenarioID       ScenarioID                                 `json:"scenarioId,omitempty"`
+	Status           NegotiationStatus                          `json:"status"`
+	Mandate          agentbazaar.Mandate                        `json:"mandate"`
+	BuyerAgentID     string                                     `json:"buyerAgentId"`
+	IdempotencyKey   string                                     `json:"idempotencyKey,omitempty"`
+	CreatedAt        time.Time                                  `json:"createdAt"`
+	UpdatedAt        time.Time                                  `json:"updatedAt"`
+	Steps            []Step                                     `json:"steps"`
+	Cursor           int                                        `json:"cursor"` // next step index to reveal (for step-by-step)
+	PendingSteps     []Step                                     `json:"-"`
+	Sessions         map[string]*agentbazaar.NegotiationSession `json:"sessions,omitempty"`
+	WinnerMerchantID string                                     `json:"winnerMerchantId,omitempty"`
+	WinnerTerms      *agentbazaar.GoodsTerms                    `json:"winnerTerms,omitempty"`
+	Deal             *agentbazaar.DealRecord                    `json:"deal,omitempty"`
+	Error            *agentbazaar.APIError                      `json:"error,omitempty"`
+	PlainEnglish     string                                     `json:"plainEnglish,omitempty"`
 }
 
 // PublicView returns a copy safe for JSON responses (unrevealed steps redacted).
@@ -98,17 +94,12 @@ func (n *Negotiation) PublicView() Negotiation {
 	for _, s := range out.Steps {
 		revealedKinds[s.Kind] = true
 	}
-	if !revealedKinds[StepSelectWinner] && !revealedKinds[StepPaymentMinted] && !revealedKinds[StepReceipt] && !revealedKinds[StepDone] {
+	if !revealedKinds[StepSelectWinner] && !revealedKinds[StepDeal] && !revealedKinds[StepDone] {
 		out.WinnerMerchantID = ""
 		out.WinnerTerms = nil
 	}
-	if !revealedKinds[StepPaymentMinted] && !revealedKinds[StepReceipt] && !revealedKinds[StepDone] {
-		out.Payment = nil
-		out.Ledger = nil
-	}
-	if !revealedKinds[StepReceipt] && !revealedKinds[StepDone] {
-		out.Receipt = nil
-		out.Webhook = nil
+	if !revealedKinds[StepDeal] && !revealedKinds[StepDone] {
+		out.Deal = nil
 	}
 	if !revealedKinds[StepDone] && !revealedKinds[StepError] && !revealedKinds[StepDeclined] {
 		out.PlainEnglish = ""
@@ -118,20 +109,20 @@ func (n *Negotiation) PublicView() Negotiation {
 
 // CreateRequest starts a negotiation.
 type CreateRequest struct {
-	ScenarioID     ScenarioID       `json:"scenarioId,omitempty"`
-	Mandate        *agentpay.Mandate `json:"mandate,omitempty"`
-	BuyerAgentID   string           `json:"buyerAgentId,omitempty"`
-	IdempotencyKey string           `json:"idempotencyKey,omitempty"`
-	AutoRun        bool             `json:"autoRun,omitempty"`
+	ScenarioID     ScenarioID           `json:"scenarioId,omitempty"`
+	Mandate        *agentbazaar.Mandate `json:"mandate,omitempty"`
+	BuyerAgentID   string               `json:"buyerAgentId,omitempty"`
+	IdempotencyKey string               `json:"idempotencyKey,omitempty"`
+	AutoRun        bool                 `json:"autoRun,omitempty"`
 }
 
 // Engine owns in-memory negotiations.
 type Engine struct {
-	mu            sync.RWMutex
-	negotiations  map[string]*Negotiation
-	idempotency   map[string]string // key -> negotiation id
-	now           func() time.Time
-	personas      []merchants.Persona
+	mu           sync.RWMutex
+	negotiations map[string]*Negotiation
+	idempotency  map[string]string // key -> negotiation id
+	now          func() time.Time
+	personas     []merchants.Persona
 }
 
 // New creates an Engine with default merchants.
@@ -155,12 +146,12 @@ func (e *Engine) Create(req CreateRequest) (*Negotiation, error) {
 		if existingID, ok := e.idempotency[req.IdempotencyKey]; ok {
 			existing := e.negotiations[existingID]
 			if existing == nil {
-				return nil, &agentpay.APIError{Code: agentpay.ErrNotFound, Message: "Idempotent negotiation missing"}
+				return nil, &agentbazaar.APIError{Code: agentbazaar.ErrNotFound, Message: "Idempotent negotiation missing"}
 			}
 			// Conflict if mandate materially differs.
 			if req.Mandate != nil && existing.Mandate.MaxUnitPriceCents != req.Mandate.MaxUnitPriceCents {
-				return nil, &agentpay.APIError{
-					Code:    agentpay.ErrIdempotencyConflict,
+				return nil, &agentbazaar.APIError{
+					Code:    agentbazaar.ErrIdempotencyConflict,
 					Message: "Idempotency key reused with a different mandate",
 					Details: map[string]any{"negotiationId": existingID},
 				}
@@ -170,14 +161,14 @@ func (e *Engine) Create(req CreateRequest) (*Negotiation, error) {
 		}
 	}
 
-	var mandate agentpay.Mandate
+	var mandate agentbazaar.Mandate
 	buyerID := req.BuyerAgentID
 	var scenarioID ScenarioID
 
 	if req.ScenarioID != "" {
 		sc, ok := ScenarioByID(req.ScenarioID, now)
 		if !ok {
-			return nil, &agentpay.APIError{Code: agentpay.ErrInvalidRequest, Message: "Unknown scenario: " + string(req.ScenarioID)}
+			return nil, &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: "Unknown scenario: " + string(req.ScenarioID)}
 		}
 		mandate = sc.Mandate
 		if buyerID == "" {
@@ -225,7 +216,7 @@ func (e *Engine) Create(req CreateRequest) (*Negotiation, error) {
 		UpdatedAt:      now,
 		Steps:          nil,
 		Cursor:         0,
-		Sessions:       map[string]*agentpay.NegotiationSession{},
+		Sessions:       map[string]*agentbazaar.NegotiationSession{},
 	}
 
 	if err := e.plan(n); err != nil {
@@ -249,7 +240,7 @@ func (e *Engine) Create(req CreateRequest) (*Negotiation, error) {
 	return &cp, nil
 }
 
-func mergeMandate(base, over agentpay.Mandate) agentpay.Mandate {
+func mergeMandate(base, over agentbazaar.Mandate) agentbazaar.Mandate {
 	out := base
 	if over.SKU != "" {
 		out.SKU = over.SKU
@@ -290,7 +281,7 @@ func (e *Engine) Get(id string) (*Negotiation, error) {
 	defer e.mu.RUnlock()
 	n, ok := e.negotiations[id]
 	if !ok {
-		return nil, &agentpay.APIError{Code: agentpay.ErrNotFound, Message: "Negotiation not found"}
+		return nil, &agentbazaar.APIError{Code: agentbazaar.ErrNotFound, Message: "Negotiation not found"}
 	}
 	cp := n.PublicView()
 	return &cp, nil
@@ -302,7 +293,7 @@ func (e *Engine) Step(id string) (*Negotiation, error) {
 	defer e.mu.Unlock()
 	n, ok := e.negotiations[id]
 	if !ok {
-		return nil, &agentpay.APIError{Code: agentpay.ErrNotFound, Message: "Negotiation not found"}
+		return nil, &agentbazaar.APIError{Code: agentbazaar.ErrNotFound, Message: "Negotiation not found"}
 	}
 	e.syncStatus(n)
 	// Pause on human consent; further progress requires Approve/Decline.
@@ -323,7 +314,7 @@ func (e *Engine) RunToPause(id string) (*Negotiation, error) {
 	defer e.mu.Unlock()
 	n, ok := e.negotiations[id]
 	if !ok {
-		return nil, &agentpay.APIError{Code: agentpay.ErrNotFound, Message: "Negotiation not found"}
+		return nil, &agentbazaar.APIError{Code: agentbazaar.ErrNotFound, Message: "Negotiation not found"}
 	}
 	for n.Cursor < len(n.Steps) {
 		n.Cursor++
@@ -337,36 +328,35 @@ func (e *Engine) RunToPause(id string) (*Negotiation, error) {
 	return &cp, nil
 }
 
-// Approve continues from approval_required, minting payment + receipt.
+// Approve continues from approval_required and creates the deal record.
 func (e *Engine) Approve(id string) (*Negotiation, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	n, ok := e.negotiations[id]
 	if !ok {
-		return nil, &agentpay.APIError{Code: agentpay.ErrNotFound, Message: "Negotiation not found"}
+		return nil, &agentbazaar.APIError{Code: agentbazaar.ErrNotFound, Message: "Negotiation not found"}
 	}
 	if n.Status != StatusApprovalRequired {
-		return nil, &agentpay.APIError{Code: agentpay.ErrInvalidRequest, Message: "Negotiation is not awaiting approval"}
+		return nil, &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: "Negotiation is not awaiting approval"}
 	}
 	now := e.now()
 	n.Steps = append(n.Steps, Step{
 		Index:   len(n.Steps),
 		Kind:    StepApproved,
 		Summary: "Human approved the deal",
-		Detail:  "Consent recorded. Minting a scoped payment token bound to the deal hash.",
+		Detail:  "Approval recorded. Creating the deal record.",
 	})
 	n.Cursor = len(n.Steps)
-	if err := e.appendPaymentSteps(n, now); err != nil {
+	if err := e.appendDealSteps(n); err != nil {
 		return nil, err
 	}
 	n.Status = StatusCompleted
 	n.UpdatedAt = now
 	n.PlainEnglish = fmt.Sprintf(
-		"You approved %s from %s. Agent Pay minted %s and sealed receipt %s.",
-		agentpay.FormatMoney(n.WinnerTerms.UnitPriceCents),
+		"You approved %s from %s. Deal record %s created.",
+		agentbazaar.FormatMoney(n.WinnerTerms.UnitPriceCents),
 		merchantName(e.personas, n.WinnerMerchantID),
-		n.Payment.Token,
-		shortHash(n.Receipt.ReceiptHash),
+		shortHash(n.Deal.RecordHash),
 	)
 	n.Steps = append(n.Steps, Step{
 		Index:   len(n.Steps),
@@ -385,14 +375,14 @@ func (e *Engine) Decline(id string) (*Negotiation, error) {
 	defer e.mu.Unlock()
 	n, ok := e.negotiations[id]
 	if !ok {
-		return nil, &agentpay.APIError{Code: agentpay.ErrNotFound, Message: "Negotiation not found"}
+		return nil, &agentbazaar.APIError{Code: agentbazaar.ErrNotFound, Message: "Negotiation not found"}
 	}
 	if n.Status != StatusApprovalRequired {
-		return nil, &agentpay.APIError{Code: agentpay.ErrInvalidRequest, Message: "Negotiation is not awaiting approval"}
+		return nil, &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: "Negotiation is not awaiting approval"}
 	}
 	n.Status = StatusDeclined
-	n.Error = &agentpay.APIError{Code: agentpay.ErrDeclined, Message: "Human declined the payment"}
-	n.PlainEnglish = "You declined the deal. No payment token was minted."
+	n.Error = &agentbazaar.APIError{Code: agentbazaar.ErrDeclined, Message: "Buyer declined the deal"}
+	n.PlainEnglish = "You declined the deal. No deal record was created."
 	n.Steps = append(n.Steps, Step{
 		Index:   len(n.Steps),
 		Kind:    StepDeclined,
@@ -442,7 +432,7 @@ func (e *Engine) syncStatus(n *Negotiation) {
 		n.Status = StatusDeclined
 		return
 	case StepDone:
-		if n.Receipt != nil {
+		if n.Deal != nil {
 			n.Status = StatusCompleted
 		} else if n.Error != nil {
 			n.Status = StatusRejected
@@ -452,7 +442,7 @@ func (e *Engine) syncStatus(n *Negotiation) {
 		return
 	}
 
-	// Mid-flight: still running even if payment/receipt are already planned ahead.
+	// Mid-flight: still running even if the deal record has already been planned.
 	n.Status = StatusRunning
 }
 
@@ -466,16 +456,16 @@ func (e *Engine) plan(n *Negotiation) error {
 			"Buyer %s may buy %s up to %s (auto-approve ≤ %s).",
 			n.BuyerAgentID,
 			n.Mandate.SKU,
-			agentpay.FormatMoney(n.Mandate.MaxUnitPriceCents),
-			agentpay.FormatMoney(n.Mandate.AutoApproveMaxCents),
+			agentbazaar.FormatMoney(n.Mandate.MaxUnitPriceCents),
+			agentbazaar.FormatMoney(n.Mandate.AutoApproveMaxCents),
 		),
 		Payload: map[string]any{"mandate": n.Mandate, "buyerAgentId": n.BuyerAgentID},
 	}}
 
 	// Early agent check
 	if n.Mandate.AllowedAgentID != "" && n.BuyerAgentID != n.Mandate.AllowedAgentID {
-		err := &agentpay.APIError{
-			Code:    agentpay.ErrAgentUnregistered,
+		err := &agentbazaar.APIError{
+			Code:    agentbazaar.ErrAgentUnregistered,
 			Message: "Buyer agent is not registered for this mandate",
 			Details: map[string]any{"allowedAgentId": n.Mandate.AllowedAgentID, "buyerAgentId": n.BuyerAgentID},
 		}
@@ -487,7 +477,7 @@ func (e *Engine) plan(n *Negotiation) error {
 			Summary: "Agent blocked",
 			Detail:  n.PlainEnglish,
 			Error:   err,
-			Checks: []agentpay.PolicyCheck{{
+			Checks: []agentbazaar.PolicyCheck{{
 				Rule:   "allowedAgentId",
 				Passed: false,
 				Detail: fmt.Sprintf("allowed %s, got %s", n.Mandate.AllowedAgentID, n.BuyerAgentID),
@@ -499,7 +489,7 @@ func (e *Engine) plan(n *Negotiation) error {
 
 	// Early expiry check
 	if n.Mandate.ExpiresAt != nil && now.After(*n.Mandate.ExpiresAt) {
-		err := &agentpay.APIError{Code: agentpay.ErrMandateExpired, Message: "Mandate has expired"}
+		err := &agentbazaar.APIError{Code: agentbazaar.ErrMandateExpired, Message: "Mandate has expired"}
 		n.Error = err
 		n.PlainEnglish = "Rejected: the mandate expired before negotiation started."
 		steps = append(steps, Step{
@@ -508,7 +498,7 @@ func (e *Engine) plan(n *Negotiation) error {
 			Summary: "Mandate expired",
 			Detail:  n.PlainEnglish,
 			Error:   err,
-			Checks: []agentpay.PolicyCheck{{
+			Checks: []agentbazaar.PolicyCheck{{
 				Rule:   "expiresAt",
 				Passed: false,
 				Detail: fmt.Sprintf("expires %s, now %s", n.Mandate.ExpiresAt.UTC().Format(time.RFC3339), now.Format(time.RFC3339)),
@@ -520,8 +510,8 @@ func (e *Engine) plan(n *Negotiation) error {
 
 	type candidate struct {
 		persona merchants.Persona
-		session *agentpay.NegotiationSession
-		terms   agentpay.GoodsTerms
+		session *agentbazaar.NegotiationSession
+		terms   agentbazaar.GoodsTerms
 		ok      bool
 	}
 	var candidates []candidate
@@ -549,11 +539,11 @@ func (e *Engine) plan(n *Negotiation) error {
 				Summary:      persona.Name + " skipped — floor above hard max",
 				Detail: fmt.Sprintf(
 					"Merchant floor %s exceeds mandate max %s.",
-					agentpay.FormatMoney(persona.Policy.FloorUnitPriceCents),
-					agentpay.FormatMoney(n.Mandate.MaxUnitPriceCents),
+					agentbazaar.FormatMoney(persona.Policy.FloorUnitPriceCents),
+					agentbazaar.FormatMoney(n.Mandate.MaxUnitPriceCents),
 				),
-				Error: &agentpay.APIError{
-					Code:    agentpay.ErrMandateExceeded,
+				Error: &agentbazaar.APIError{
+					Code:    agentbazaar.ErrMandateExceeded,
 					Message: "Merchant floor exceeds mandate max",
 					Details: map[string]any{
 						"floorUnitPriceCents": persona.Policy.FloorUnitPriceCents,
@@ -565,7 +555,7 @@ func (e *Engine) plan(n *Negotiation) error {
 		}
 
 		sessionID := "sess_" + persona.AgentID + "_" + randomID(4)
-		session := agentpay.NewSession(sessionID, n.BuyerAgentID, persona.AgentID, agentpay.PartyBuyer, 12)
+		session := agentbazaar.NewSession(sessionID, n.BuyerAgentID, persona.AgentID, agentbazaar.PartyBuyer, 12)
 		n.Sessions[persona.AgentID] = session
 
 		w := n.Mandate.MinWarrantyMonths
@@ -576,7 +566,7 @@ func (e *Engine) plan(n *Negotiation) error {
 		if n.Mandate.MaxShippingDays != nil && ship > *n.Mandate.MaxShippingDays {
 			ship = *n.Mandate.MaxShippingDays
 		}
-		buyerOffer := agentpay.GoodsTerms{
+		buyerOffer := agentbazaar.GoodsTerms{
 			DealType:       "goods",
 			SKU:            n.Mandate.SKU,
 			Title:          persona.Policy.Title,
@@ -585,21 +575,21 @@ func (e *Engine) plan(n *Negotiation) error {
 			Currency:       n.Mandate.Currency,
 			WarrantyMonths: &w,
 			ShippingDays:   &ship,
-			ReturnsDays:    agentpay.IntPtr(persona.Policy.DefaultReturnsDays),
+			ReturnsDays:    agentbazaar.IntPtr(persona.Policy.DefaultReturnsDays),
 		}
 
-		offerAct := agentpay.Act{
-			Kind:      agentpay.ActOffer,
+		offerAct := agentbazaar.Act{
+			Kind:      agentbazaar.ActOffer,
 			ActID:     "act_" + randomID(6),
 			SessionID: sessionID,
 			Round:     1,
 			Sequence:  1,
-			Sender:    agentpay.PartyBuyer,
+			Sender:    agentbazaar.PartyBuyer,
 			Terms:     &buyerOffer,
 			Commentary: fmt.Sprintf(
 				"Opening bid vs list %s / floor %s · warranty ≥ %d mo · ship ≤ %d d",
-				agentpay.FormatMoney(persona.Policy.ListUnitPriceCents),
-				agentpay.FormatMoney(persona.Policy.FloorUnitPriceCents),
+				agentbazaar.FormatMoney(persona.Policy.ListUnitPriceCents),
+				agentbazaar.FormatMoney(persona.Policy.FloorUnitPriceCents),
 				deref(buyerOffer.WarrantyMonths),
 				deref(buyerOffer.ShippingDays),
 			),
@@ -612,7 +602,7 @@ func (e *Engine) plan(n *Negotiation) error {
 			Kind:         StepOffer,
 			MerchantID:   persona.AgentID,
 			MerchantName: persona.Name,
-			Summary:      fmt.Sprintf("Offered %s to %s", agentpay.FormatMoney(openingPrice), persona.Name),
+			Summary:      fmt.Sprintf("Offered %s to %s", agentbazaar.FormatMoney(openingPrice), persona.Name),
 			Detail:       offerAct.Commentary,
 			Act:          &offerAct,
 			Terms:        &buyerOffer,
@@ -624,9 +614,9 @@ func (e *Engine) plan(n *Negotiation) error {
 		for round := 0; round < 4; round++ {
 			counter, err := merchants.CounterTerms(persona, finalTerms)
 			if err != nil {
-				apiErr, ok := err.(*agentpay.APIError)
+				apiErr, ok := err.(*agentbazaar.APIError)
 				if !ok {
-					apiErr = &agentpay.APIError{Code: agentpay.ErrPolicyViolation, Message: err.Error()}
+					apiErr = &agentbazaar.APIError{Code: agentbazaar.ErrPolicyViolation, Message: err.Error()}
 				}
 				steps = append(steps, Step{
 					Index:        len(steps),
@@ -640,17 +630,17 @@ func (e *Engine) plan(n *Negotiation) error {
 				break
 			}
 			if counter == nil {
-				// Merchant accepts buyer terms → shortlist candidate (not paid yet).
+				// Merchant accepts buyer terms; add the offer to the shortlist.
 				replyTo := session.LatestOfferActID
-				accept := agentpay.Act{
-					Kind:      agentpay.ActAccept,
-					ActID:     "act_" + randomID(6),
-					SessionID: sessionID,
-					Round:     session.Round,
-					Sequence:  session.Sequence + 1,
-					Sender:    agentpay.PartyMerchant,
-					InReplyTo: replyTo,
-					Commentary: "Binding quote — shortlist candidate (not paid yet)",
+				accept := agentbazaar.Act{
+					Kind:       agentbazaar.ActAccept,
+					ActID:      "act_" + randomID(6),
+					SessionID:  sessionID,
+					Round:      session.Round,
+					Sequence:   session.Sequence + 1,
+					Sender:     agentbazaar.PartyMerchant,
+					InReplyTo:  replyTo,
+					Commentary: "Merchant accepted the buyer's terms",
 				}
 				if err := session.Apply(accept); err != nil {
 					return err
@@ -663,10 +653,10 @@ func (e *Engine) plan(n *Negotiation) error {
 					Summary:      fmt.Sprintf("Shortlist quote from %s", persona.Name),
 					Detail: fmt.Sprintf(
 						"Binding candidate · %s · warranty %d mo · ship %d d · floor %s — awaiting winner selection",
-						agentpay.FormatMoney(finalTerms.UnitPriceCents),
+						agentbazaar.FormatMoney(finalTerms.UnitPriceCents),
 						deref(finalTerms.WarrantyMonths),
 						deref(finalTerms.ShippingDays),
-						agentpay.FormatMoney(persona.Policy.FloorUnitPriceCents),
+						agentbazaar.FormatMoney(persona.Policy.FloorUnitPriceCents),
 					),
 					Act:   &accept,
 					Terms: &finalTerms,
@@ -676,20 +666,20 @@ func (e *Engine) plan(n *Negotiation) error {
 			}
 
 			replyTo := session.LatestOfferActID
-			cAct := agentpay.Act{
-				Kind:      agentpay.ActCounteroffer,
+			cAct := agentbazaar.Act{
+				Kind:      agentbazaar.ActCounteroffer,
 				ActID:     "act_" + randomID(6),
 				SessionID: sessionID,
 				Round:     session.Round + 1,
 				Sequence:  session.Sequence + 1,
-				Sender:    agentpay.PartyMerchant,
+				Sender:    agentbazaar.PartyMerchant,
 				InReplyTo: replyTo,
 				Terms:     counter,
 				Commentary: fmt.Sprintf(
 					"List %s → counter %s (floor %s) · warranty %d mo · ship %d d",
-					agentpay.FormatMoney(persona.Policy.ListUnitPriceCents),
-					agentpay.FormatMoney(counter.UnitPriceCents),
-					agentpay.FormatMoney(persona.Policy.FloorUnitPriceCents),
+					agentbazaar.FormatMoney(persona.Policy.ListUnitPriceCents),
+					agentbazaar.FormatMoney(counter.UnitPriceCents),
+					agentbazaar.FormatMoney(persona.Policy.FloorUnitPriceCents),
 					deref(counter.WarrantyMonths),
 					deref(counter.ShippingDays),
 				),
@@ -702,7 +692,7 @@ func (e *Engine) plan(n *Negotiation) error {
 				Kind:         StepCounteroffer,
 				MerchantID:   persona.AgentID,
 				MerchantName: persona.Name,
-				Summary:      fmt.Sprintf("%s counters at %s", persona.Name, agentpay.FormatMoney(counter.UnitPriceCents)),
+				Summary:      fmt.Sprintf("%s counters at %s", persona.Name, agentbazaar.FormatMoney(counter.UnitPriceCents)),
 				Detail:       cAct.Commentary,
 				Act:          &cAct,
 				Terms:        counter,
@@ -718,15 +708,15 @@ func (e *Engine) plan(n *Negotiation) error {
 					counter.UnitPriceCents <= comfort+150 ||
 					round >= 1 {
 					replyTo2 := session.LatestOfferActID
-					accept := agentpay.Act{
-						Kind:      agentpay.ActAccept,
-						ActID:     "act_" + randomID(6),
-						SessionID: sessionID,
-						Round:     session.Round,
-						Sequence:  session.Sequence + 1,
-						Sender:    agentpay.PartyBuyer,
-						InReplyTo: replyTo2,
-						Commentary: "Buyer locks binding shortlist quote",
+					accept := agentbazaar.Act{
+						Kind:       agentbazaar.ActAccept,
+						ActID:      "act_" + randomID(6),
+						SessionID:  sessionID,
+						Round:      session.Round,
+						Sequence:   session.Sequence + 1,
+						Sender:     agentbazaar.PartyBuyer,
+						InReplyTo:  replyTo2,
+						Commentary: "Buyer accepted the merchant's terms",
 					}
 					if err := session.Apply(accept); err != nil {
 						return err
@@ -739,8 +729,8 @@ func (e *Engine) plan(n *Negotiation) error {
 						MerchantName: persona.Name,
 						Summary:      fmt.Sprintf("Shortlist quote from %s", persona.Name),
 						Detail: fmt.Sprintf(
-							"Binding candidate · %s · warranty %d mo · ship %d d — not paid until a single winner is selected",
-							agentpay.FormatMoney(finalTerms.UnitPriceCents),
+							"Candidate offer · %s · warranty %d mo · ship %d d",
+							agentbazaar.FormatMoney(finalTerms.UnitPriceCents),
 							deref(finalTerms.WarrantyMonths),
 							deref(finalTerms.ShippingDays),
 						),
@@ -763,14 +753,14 @@ func (e *Engine) plan(n *Negotiation) error {
 			if nextPrice >= counter.UnitPriceCents || counter.UnitPriceCents > n.Mandate.MaxUnitPriceCents {
 				// Cannot improve, or merchant is still above hard max — walk away.
 				replyTo2 := session.LatestOfferActID
-				rej := agentpay.Act{
-					Kind:      agentpay.ActReject,
-					ActID:     "act_" + randomID(6),
-					SessionID: sessionID,
-					Round:     session.Round,
-					Sequence:  session.Sequence + 1,
-					Sender:    agentpay.PartyBuyer,
-					InReplyTo: replyTo2,
+				rej := agentbazaar.Act{
+					Kind:       agentbazaar.ActReject,
+					ActID:      "act_" + randomID(6),
+					SessionID:  sessionID,
+					Round:      session.Round,
+					Sequence:   session.Sequence + 1,
+					Sender:     agentbazaar.PartyBuyer,
+					InReplyTo:  replyTo2,
 					Commentary: "Buyer walks away — terms not improving within mandate",
 				}
 				_ = session.Apply(rej)
@@ -787,7 +777,7 @@ func (e *Engine) plan(n *Negotiation) error {
 			}
 			bw := counter.WarrantyMonths
 			bs := counter.ShippingDays
-			buyerCounter := agentpay.GoodsTerms{
+			buyerCounter := agentbazaar.GoodsTerms{
 				DealType:       "goods",
 				SKU:            n.Mandate.SKU,
 				Title:          persona.Policy.Title,
@@ -799,19 +789,19 @@ func (e *Engine) plan(n *Negotiation) error {
 				ReturnsDays:    counter.ReturnsDays,
 			}
 			replyTo2 := session.LatestOfferActID
-			bAct := agentpay.Act{
-				Kind:      agentpay.ActCounteroffer,
+			bAct := agentbazaar.Act{
+				Kind:      agentbazaar.ActCounteroffer,
 				ActID:     "act_" + randomID(6),
 				SessionID: sessionID,
 				Round:     session.Round + 1,
 				Sequence:  session.Sequence + 1,
-				Sender:    agentpay.PartyBuyer,
+				Sender:    agentbazaar.PartyBuyer,
 				InReplyTo: replyTo2,
 				Terms:     &buyerCounter,
 				Commentary: fmt.Sprintf(
 					"Pushing toward soft cap %s / floor %s",
-					agentpay.FormatMoney(n.Mandate.AutoApproveMaxCents),
-					agentpay.FormatMoney(persona.Policy.FloorUnitPriceCents),
+					agentbazaar.FormatMoney(n.Mandate.AutoApproveMaxCents),
+					agentbazaar.FormatMoney(persona.Policy.FloorUnitPriceCents),
 				),
 			}
 			if err := session.Apply(bAct); err != nil {
@@ -822,7 +812,7 @@ func (e *Engine) plan(n *Negotiation) error {
 				Kind:         StepCounteroffer,
 				MerchantID:   persona.AgentID,
 				MerchantName: persona.Name,
-				Summary:      fmt.Sprintf("Buyer counters %s at %s", persona.Name, agentpay.FormatMoney(nextPrice)),
+				Summary:      fmt.Sprintf("Buyer counters %s at %s", persona.Name, agentbazaar.FormatMoney(nextPrice)),
 				Detail:       bAct.Commentary,
 				Act:          &bAct,
 				Terms:        &buyerCounter,
@@ -850,7 +840,7 @@ func (e *Engine) plan(n *Negotiation) error {
 
 	if len(compliant) == 0 {
 		// Explain with policy checks against best non-compliant or list prices.
-		var probe agentpay.GoodsTerms
+		var probe agentbazaar.GoodsTerms
 		if len(candidates) > 0 {
 			sort.Slice(candidates, func(i, j int) bool {
 				return candidates[i].terms.UnitPriceCents < candidates[j].terms.UnitPriceCents
@@ -859,10 +849,10 @@ func (e *Engine) plan(n *Negotiation) error {
 		} else {
 			probe = e.personas[0].Policy.ListTerms(n.Mandate.Quantity)
 		}
-		ok, checks := agentpay.EvaluateMandate(n.Mandate, probe, now, n.BuyerAgentID)
+		ok, checks := agentbazaar.EvaluateMandate(n.Mandate, probe, now, n.BuyerAgentID)
 		_ = ok
-		err := &agentpay.APIError{
-			Code:    agentpay.ErrMandateExceeded,
+		err := &agentbazaar.APIError{
+			Code:    agentbazaar.ErrMandateExceeded,
 			Message: "No merchant deal satisfies the mandate",
 			Details: map[string]any{"checks": checks},
 		}
@@ -909,7 +899,7 @@ func (e *Engine) plan(n *Negotiation) error {
 	n.WinnerTerms = &termsCopy
 
 	runnerUpNote := fmt.Sprintf(
-		"%d shortlisted quote(s); paying only %s",
+		"%d eligible offer(s); selected %s",
 		len(compliant),
 		winner.persona.Name,
 	)
@@ -917,10 +907,10 @@ func (e *Engine) plan(n *Negotiation) error {
 		second := compliant[1]
 		saved := second.terms.UnitPriceCents - winner.terms.UnitPriceCents
 		runnerUpNote = fmt.Sprintf(
-			"Selected over %s at %s — saves %s · %d shortlisted quotes, only one is paid",
+			"Selected over %s at %s — saves %s · %d eligible offers",
 			second.persona.Name,
-			agentpay.FormatMoney(second.terms.UnitPriceCents),
-			agentpay.FormatMoney(saved),
+			agentbazaar.FormatMoney(second.terms.UnitPriceCents),
+			agentbazaar.FormatMoney(saved),
 			len(compliant),
 		)
 	}
@@ -933,7 +923,7 @@ func (e *Engine) plan(n *Negotiation) error {
 		Summary: fmt.Sprintf(
 			"Winner selected: %s · %s",
 			winner.persona.Name,
-			agentpay.FormatMoney(winner.terms.UnitPriceCents),
+			agentbazaar.FormatMoney(winner.terms.UnitPriceCents),
 		),
 		Detail: fmt.Sprintf(
 			"%s · warranty %d mo · ship %d d",
@@ -948,7 +938,7 @@ func (e *Engine) plan(n *Negotiation) error {
 		},
 	})
 
-	ok, checks := agentpay.EvaluateMandate(n.Mandate, winner.terms, now, n.BuyerAgentID)
+	ok, checks := agentbazaar.EvaluateMandate(n.Mandate, winner.terms, now, n.BuyerAgentID)
 	steps = append(steps, Step{
 		Index:        len(steps),
 		Kind:         StepPolicyCheck,
@@ -961,7 +951,7 @@ func (e *Engine) plan(n *Negotiation) error {
 	})
 
 	if !ok {
-		err := &agentpay.APIError{Code: agentpay.ErrMandateExceeded, Message: "Winner violates mandate", Details: map[string]any{"checks": checks}}
+		err := &agentbazaar.APIError{Code: agentbazaar.ErrMandateExceeded, Message: "Winner violates mandate", Details: map[string]any{"checks": checks}}
 		n.Error = err
 		n.PlainEnglish = "Rejected after policy check."
 		steps = append(steps, Step{Index: len(steps), Kind: StepError, Summary: "Mandate exceeded", Error: err, Checks: checks},
@@ -982,11 +972,11 @@ func (e *Engine) plan(n *Negotiation) error {
 			Summary:      "Human approval required",
 			Detail: fmt.Sprintf(
 				"%s from %s: %s > %s auto-approve, ≤ %s hard cap · warranty %d mo · ship %d d",
-				agentpay.FormatMoney(winner.terms.UnitPriceCents),
+				agentbazaar.FormatMoney(winner.terms.UnitPriceCents),
 				winner.persona.Name,
-				agentpay.FormatMoney(winner.terms.UnitPriceCents),
-				agentpay.FormatMoney(n.Mandate.AutoApproveMaxCents),
-				agentpay.FormatMoney(n.Mandate.MaxUnitPriceCents),
+				agentbazaar.FormatMoney(winner.terms.UnitPriceCents),
+				agentbazaar.FormatMoney(n.Mandate.AutoApproveMaxCents),
+				agentbazaar.FormatMoney(n.Mandate.MaxUnitPriceCents),
 				deref(winner.terms.WarrantyMonths),
 				deref(winner.terms.ShippingDays),
 			),
@@ -997,21 +987,20 @@ func (e *Engine) plan(n *Negotiation) error {
 			steps[i].Index = i
 		}
 		n.Steps = steps
-		n.PlainEnglish = "Paused for your approval — the deal is within your hard limit but above the auto-pay soft cap."
+		n.PlainEnglish = "Approval is required because the price exceeds the automatic approval threshold."
 		return nil
 	}
 
-	// Auto-pay path: append payment + receipt into the planned steps.
+	// Append the deal record for an automatically approved negotiation.
 	n.Steps = steps
-	if err := e.appendPaymentSteps(n, now); err != nil {
+	if err := e.appendDealSteps(n); err != nil {
 		return err
 	}
 	n.PlainEnglish = fmt.Sprintf(
-		"Auto-approved %s from %s. Minted %s. Receipt %s verified.",
-		agentpay.FormatMoney(n.WinnerTerms.UnitPriceCents),
+		"Agreed on %s with %s. Deal record %s created.",
+		agentbazaar.FormatMoney(n.WinnerTerms.UnitPriceCents),
 		winner.persona.Name,
-		n.Payment.Token,
-		shortHash(n.Receipt.ReceiptHash),
+		shortHash(n.Deal.RecordHash),
 	)
 	n.Steps = append(n.Steps, Step{
 		Index:   len(n.Steps),
@@ -1025,70 +1014,45 @@ func (e *Engine) plan(n *Negotiation) error {
 	return nil
 }
 
-func (e *Engine) appendPaymentSteps(n *Negotiation, now time.Time) error {
+func (e *Engine) appendDealSteps(n *Negotiation) error {
 	if n.WinnerTerms == nil || n.WinnerMerchantID == "" {
-		return &agentpay.APIError{Code: agentpay.ErrInvalidRequest, Message: "No winning deal to pay"}
+		return &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: "No winning deal"}
 	}
 	session := n.Sessions[n.WinnerMerchantID]
 	if session == nil || session.AcceptedTerms == nil {
-		return &agentpay.APIError{Code: agentpay.ErrInvalidRequest, Message: "Winning session incomplete"}
+		return &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: "Winning session incomplete"}
 	}
-	_, dealHash, err := agentpay.BuildDealDraft(session, n.ContextID)
+	deal, err := agentbazaar.BuildDealRecord(session, n.ContextID)
 	if err != nil {
 		return err
 	}
-	auth := agentpay.MintPaymentAuthorization(dealHash, *n.WinnerTerms, n.BuyerAgentID, n.WinnerMerchantID, n.IdempotencyKey, now)
-	ledger := agentpay.SettleLedger(&auth, now)
-	receipt, err := agentpay.BuildReceipt(n.ID, n.ContextID, session, &auth, &ledger)
-	if err != nil {
-		return err
-	}
-	n.Payment = &auth
-	n.Ledger = &ledger
-	n.Receipt = receipt
-	n.Webhook = agentpay.WebhookPayload(receipt)
-
+	n.Deal = deal
 	n.Steps = append(n.Steps, Step{
 		Index:        len(n.Steps),
-		Kind:         StepPaymentMinted,
+		Kind:         StepDeal,
 		MerchantID:   n.WinnerMerchantID,
 		MerchantName: merchantName(e.personas, n.WinnerMerchantID),
-		Summary:      "Scoped payment token minted",
-		Detail:       fmt.Sprintf("%s · amount %s · merchant-locked · single-use", auth.Token, agentpay.FormatMoney(auth.AmountCents)),
-		Payload: map[string]any{
-			"paymentAuthorization": auth,
-			"ledgerEntry":          ledger,
-		},
-	})
-	n.Steps = append(n.Steps, Step{
-		Index:   len(n.Steps),
-		Kind:    StepReceipt,
-		Summary: "Verifiable receipt sealed",
-		Detail:  "SHA-256 over RFC 8785 canonical JSON. Either party can recompute and verify.",
-		Payload: map[string]any{
-			"receipt":       receipt,
-			"receiptHash":   receipt.ReceiptHash,
-			"dealHash":      receipt.DealHash,
-			"webhook":       n.Webhook,
-		},
+		Summary:      "Deal record created",
+		Detail:       "SHA-256 hash of the agreed terms, participants, and negotiation transcript.",
+		Payload:      map[string]any{"deal": deal},
 	})
 	return nil
 }
 
-func policyDetail(ok bool, m agentpay.Mandate, terms agentpay.GoodsTerms) string {
+func policyDetail(ok bool, m agentbazaar.Mandate, terms agentbazaar.GoodsTerms) string {
 	if ok {
 		if m.NeedsHumanApproval(terms) {
 			return fmt.Sprintf(
-				"%s > %s auto-approve cap, ≤ %s hard cap — human consent required before payment",
-				agentpay.FormatMoney(terms.UnitPriceCents),
-				agentpay.FormatMoney(m.AutoApproveMaxCents),
-				agentpay.FormatMoney(m.MaxUnitPriceCents),
+				"%s > %s auto-approve cap, ≤ %s hard cap — human approval required to complete the deal",
+				agentbazaar.FormatMoney(terms.UnitPriceCents),
+				agentbazaar.FormatMoney(m.AutoApproveMaxCents),
+				agentbazaar.FormatMoney(m.MaxUnitPriceCents),
 			)
 		}
 		return fmt.Sprintf(
-			"All hard rules pass · %s ≤ auto-approve %s — eligible for auto-pay",
-			agentpay.FormatMoney(terms.UnitPriceCents),
-			agentpay.FormatMoney(m.AutoApproveMaxCents),
+			"All hard rules pass · %s ≤ auto-approve %s — eligible for automatic acceptance",
+			agentbazaar.FormatMoney(terms.UnitPriceCents),
+			agentbazaar.FormatMoney(m.AutoApproveMaxCents),
 		)
 	}
 	return "One or more hard mandate rules failed."
@@ -1119,7 +1083,9 @@ func shortHash(h string) string {
 
 func randomID(nBytes int) string {
 	b := make([]byte, nBytes)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
 	return hex.EncodeToString(b)
 }
 

@@ -1,16 +1,17 @@
-// Package api exposes the Agent Pay REST JSON HTTP API.
+// Package api exposes the Agent Bazaar REST JSON HTTP API.
 package api
 
 import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/zain08816/agent-bazaar/internal/engine"
 	"github.com/zain08816/agent-bazaar/internal/merchants"
-	"github.com/zain08816/agent-bazaar/pkg/agentpay"
+	"github.com/zain08816/agent-bazaar/pkg/agentbazaar"
 )
 
 // Server wires HTTP routes to the negotiation engine.
@@ -31,15 +32,15 @@ func (s *Server) NewMux() http.Handler {
 	mux.HandleFunc("POST /v1/negotiations/{id}/run", s.handleRun)
 	mux.HandleFunc("POST /v1/negotiations/{id}/approve", s.handleApprove)
 	mux.HandleFunc("POST /v1/negotiations/{id}/decline", s.handleDecline)
-	mux.HandleFunc("POST /v1/receipts/verify", s.handleVerifyReceipt)
+	mux.HandleFunc("POST /v1/deals/verify", s.handleVerifyDeal)
 
 	if s.Static != nil {
 		mux.Handle("/", s.Static)
 	} else {
 		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"name":    "Agent Pay",
-				"message": "API is up. Point apps/web at this server or build the SPA and pass -static.",
+				"name":    "Agent Bazaar",
+				"message": "Agent Bazaar negotiation API",
 				"docs":    "/v1/health",
 			})
 		})
@@ -51,7 +52,7 @@ func (s *Server) NewMux() http.Handler {
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
-		"service": "agentpay",
+		"service": "agent-bazaar",
 		"time":    time.Now().UTC().Format(time.RFC3339),
 	})
 }
@@ -63,15 +64,30 @@ func (s *Server) handleScenarios(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMerchants(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"merchants": merchants.Default(),
-	})
+	sku := r.URL.Query().Get("sku")
+	q := strings.ToLower(r.URL.Query().Get("q"))
+	result := []merchants.Persona{}
+	for _, m := range merchants.Default() {
+		if sku != "" && m.Policy.SKU != sku {
+			continue
+		}
+		if q != "" {
+			text := strings.ToLower(strings.Join([]string{
+				m.Name, m.Policy.SKU, m.Policy.Title, strings.Join(m.Policy.Tags, " "),
+			}, " "))
+			if !strings.Contains(text, q) {
+				continue
+			}
+		}
+		result = append(result, m)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"merchants": result})
 }
 
 func (s *Server) handleCreateNegotiation(w http.ResponseWriter, r *http.Request) {
 	var req engine.CreateRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, &agentpay.APIError{Code: agentpay.ErrInvalidRequest, Message: err.Error()})
+		writeErr(w, http.StatusBadRequest, &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: err.Error()})
 		return
 	}
 	n, err := s.Engine.Create(req)
@@ -133,30 +149,29 @@ func (s *Server) handleDecline(w http.ResponseWriter, r *http.Request) {
 }
 
 type verifyRequest struct {
-	Receipt *agentpay.Receipt `json:"receipt"`
+	Deal *agentbazaar.DealRecord `json:"deal"`
 }
 
-func (s *Server) handleVerifyReceipt(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleVerifyDeal(w http.ResponseWriter, r *http.Request) {
 	var req verifyRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, &agentpay.APIError{Code: agentpay.ErrInvalidRequest, Message: err.Error()})
+		writeErr(w, http.StatusBadRequest, &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: err.Error()})
 		return
 	}
-	if req.Receipt == nil {
-		writeErr(w, http.StatusBadRequest, &agentpay.APIError{Code: agentpay.ErrInvalidRequest, Message: "receipt is required"})
+	if req.Deal == nil {
+		writeErr(w, http.StatusBadRequest, &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: "deal is required"})
 		return
 	}
-	ok, computed, err := agentpay.VerifyReceipt(req.Receipt)
+	ok, computed, err := agentbazaar.VerifyDealRecord(req.Deal)
 	if err != nil {
 		writeEngineErr(w, err)
 		return
 	}
-	now := time.Now().UTC()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"valid":         ok,
-		"receiptHash":   req.Receipt.ReceiptHash,
-		"computedHash":  computed,
-		"verifiedAt":    now.Format(time.RFC3339),
+		"valid":        ok,
+		"recordHash":   req.Deal.RecordHash,
+		"computedHash": computed,
+		"verifiedAt":   time.Now().UTC().Format(time.RFC3339),
 	})
 }
 
@@ -178,34 +193,34 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = enc.Encode(v)
 }
 
-func writeErr(w http.ResponseWriter, status int, err *agentpay.APIError) {
+func writeErr(w http.ResponseWriter, status int, err *agentbazaar.APIError) {
 	writeJSON(w, status, map[string]any{"error": err})
 }
 
 func writeEngineErr(w http.ResponseWriter, err error) {
-	if apiErr, ok := err.(*agentpay.APIError); ok {
+	if apiErr, ok := err.(*agentbazaar.APIError); ok {
 		status := http.StatusBadRequest
 		switch apiErr.Code {
-		case agentpay.ErrNotFound:
+		case agentbazaar.ErrNotFound:
 			status = http.StatusNotFound
-		case agentpay.ErrIdempotencyConflict:
+		case agentbazaar.ErrIdempotencyConflict:
 			status = http.StatusConflict
-		case agentpay.ErrMandateExceeded, agentpay.ErrMandateExpired, agentpay.ErrAgentUnregistered, agentpay.ErrDeclined:
+		case agentbazaar.ErrMandateExceeded, agentbazaar.ErrMandateExpired, agentbazaar.ErrAgentUnregistered, agentbazaar.ErrDeclined:
 			status = http.StatusUnprocessableEntity
 		}
 		writeErr(w, status, apiErr)
 		return
 	}
-	writeErr(w, http.StatusInternalServerError, &agentpay.APIError{Code: "INTERNAL", Message: err.Error()})
+	writeErr(w, http.StatusInternalServerError, &agentbazaar.APIError{Code: "INTERNAL", Message: err.Error()})
 }
 
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin == "" || strings.HasPrefix(origin, "http://localhost") || strings.HasPrefix(origin, "http://127.0.0.1") {
-			if origin == "" {
-				w.Header().Set("Access-Control-Allow-Origin", "*")
-			} else {
+		if origin != "" {
+			w.Header().Add("Vary", "Origin")
+			u, err := url.Parse(origin)
+			if err == nil && u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1") && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 			}
 		}

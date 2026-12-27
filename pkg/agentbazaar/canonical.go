@@ -1,4 +1,4 @@
-package agentpay
+package agentbazaar
 
 import (
 	"bytes"
@@ -7,11 +7,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
-// CanonicalJSON produces RFC 8785-style (JCS) canonical JSON:
-// object keys sorted lexicographically, no insignificant whitespace,
-// integers without fractional parts, and UTF-8 output.
+// CanonicalJSON produces deterministic JSON with sorted object keys,
+// no insignificant whitespace, and escaped non-ASCII characters.
+// This matches the serialization used by the Python protocol package.
 func CanonicalJSON(v any) ([]byte, error) {
 	normalized, err := normalize(v)
 	if err != nil {
@@ -128,11 +129,7 @@ func writeCanonical(buf *bytes.Buffer, v any) error {
 		}
 		return nil
 	case string:
-		enc, err := json.Marshal(t)
-		if err != nil {
-			return err
-		}
-		buf.Write(enc)
+		writeCanonicalString(buf, t)
 		return nil
 	case int64:
 		buf.WriteString(strconv.FormatInt(t, 10))
@@ -164,11 +161,7 @@ func writeCanonical(buf *bytes.Buffer, v any) error {
 			if i > 0 {
 				buf.WriteByte(',')
 			}
-			enc, err := json.Marshal(k)
-			if err != nil {
-				return err
-			}
-			buf.Write(enc)
+			writeCanonicalString(buf, k)
 			buf.WriteByte(':')
 			if err := writeCanonical(buf, t[k]); err != nil {
 				return err
@@ -179,6 +172,39 @@ func writeCanonical(buf *bytes.Buffer, v any) error {
 	default:
 		return fmt.Errorf("unsupported canonical type %T", v)
 	}
+}
+
+func writeCanonicalString(buf *bytes.Buffer, s string) {
+	buf.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			buf.WriteString(`\"`)
+		case '\\':
+			buf.WriteString(`\\`)
+		case '\b':
+			buf.WriteString(`\b`)
+		case '\f':
+			buf.WriteString(`\f`)
+		case '\n':
+			buf.WriteString(`\n`)
+		case '\r':
+			buf.WriteString(`\r`)
+		case '\t':
+			buf.WriteString(`\t`)
+		default:
+			switch {
+			case r < 0x20 || (r >= 0x7f && r <= 0xffff):
+				fmt.Fprintf(buf, `\u%04x`, r)
+			case r > 0xffff:
+				a, b := utf16.EncodeRune(r)
+				fmt.Fprintf(buf, `\u%04x\u%04x`, a, b)
+			default:
+				buf.WriteRune(r)
+			}
+		}
+	}
+	buf.WriteByte('"')
 }
 
 // MapWithout omits keys from a map[string]any clone.

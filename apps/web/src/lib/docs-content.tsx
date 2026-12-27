@@ -9,11 +9,9 @@ export type DocId =
   | "agent-identity"
   | "negotiation-acts"
   | "approvals"
-  | "scoped-tokens"
-  | "receipts"
+  | "deal-records"
   | "register-merchant"
   | "customize-policies"
-  | "webhooks"
   | "testing"
   | "errors";
 
@@ -25,7 +23,7 @@ export const docSections: DocSection[] = [
     title: "Getting Started",
     items: [
       { id: "overview", title: "Overview" },
-      { id: "quickstart", title: "5-Minute Quickstart" },
+      { id: "quickstart", title: "Quickstart" },
       { id: "local-setup", title: "Local Setup" },
     ],
   },
@@ -36,16 +34,14 @@ export const docSections: DocSection[] = [
       { id: "agent-identity", title: "Agent Identity" },
       { id: "negotiation-acts", title: "Structured Negotiation Acts" },
       { id: "approvals", title: "Human-in-the-Loop Approvals" },
-      { id: "scoped-tokens", title: "Scoped Payment Tokens" },
-      { id: "receipts", title: "Verifiable Receipts" },
+      { id: "deal-records", title: "Deal Records" },
     ],
   },
   {
     title: "Guides",
     items: [
-      { id: "register-merchant", title: "Registering a Merchant Agent" },
+      { id: "register-merchant", title: "Merchant Directory" },
       { id: "customize-policies", title: "Customizing Policies" },
-      { id: "webhooks", title: "Handling Webhooks" },
       { id: "testing", title: "Testing & Scenarios" },
       { id: "errors", title: "Error Codes Reference" },
     ],
@@ -64,42 +60,39 @@ const docs: DocPage[] = [
   {
     id: "overview",
     section: "Getting Started",
-    title: "What Agent Pay does",
-    lede: "Let AI agents negotiate and pay on your behalf — strictly within limits you set, with a verifiable receipt.",
+    title: "What Agent Bazaar does",
+    lede: "Buyer and merchant agents negotiate prices and terms within limits defined by each side.",
     body: (
       <>
         <p>
-          Agent Pay is a sandbox protocol and Go engine for agentic commerce. You define a{" "}
-          <strong>mandate</strong> (hard and soft bounds). A buyer agent negotiates structured acts
-          with merchant agents. Policy checks decide auto-pay, human approval, or reject. Then the
-          engine mints a <strong>scoped payment token</strong> and seals a{" "}
-          <strong>verifiable receipt</strong>.
+          Agent Bazaar is an open-source toolkit for agent-to-agent negotiation. A buyer agent
+          receives a <strong>mandate</strong>, discovers merchants, and exchanges structured offers
+          with them. Each merchant follows its own pricing policy. The buyer selects the best
+          eligible offer and records the agreement in a <strong>deal record</strong>.
         </p>
         <Callout>
-          Payments are simulated only. No real money, card networks, or Mastercard affiliation.
+          Agent Bazaar is experimental software. The demos run rule-based agents in a single process.
         </Callout>
-        <h2 className="text-[1.15rem] font-semibold">End-to-end lifecycle</h2>
+        <h2 className="text-[1.15rem] font-semibold">Negotiation lifecycle</h2>
         <ol className="list-decimal space-y-2 pl-5 text-muted">
           <li>
-            <span className="text-ink">Mandate</span> — SKU, max price, auto-approve cap, warranty,
-            shipping, expiry, allowed agent.
+            <span className="text-ink">Mandate</span> — Define the product, maximum price, approval
+            threshold, warranty, and shipping requirements.
           </li>
           <li>
-            <span className="text-ink">Negotiation</span> — offer / counteroffer / accept / reject
-            across Premium Direct, Budget Warehouse, Extended Care.
+            <span className="text-ink">Discovery</span> — Find merchants through the merchant directory.
           </li>
           <li>
-            <span className="text-ink">Policy & consent</span> — auto-approve,{" "}
-            <code className="font-mono text-[12px]">APPROVAL_REQUIRED</code>, or structured errors.
+            <span className="text-ink">Negotiation</span> — Exchange offers and counteroffers with
+            Premium Audio Co, Budget Electronics, and Warranty Plus Shop.
           </li>
           <li>
-            <span className="text-ink">Scoped token</span> — single-use{" "}
-            <code className="font-mono text-[12px]">ap_tok_…</code> locked to merchant + amount +
-            deal hash.
+            <span className="text-ink">Selection</span> — Choose the lowest-priced offer that satisfies
+            the mandate, requesting human approval if the price exceeds the automatic threshold.
           </li>
           <li>
-            <span className="text-ink">Receipt</span> — RFC 8785 canonical JSON + SHA-256 either
-            party can recompute.
+            <span className="text-ink">Deal record</span> — Record the agreed terms, participants, and
+            transcript hash, and compute a SHA-256 hash of the record.
           </li>
         </ol>
       </>
@@ -108,11 +101,11 @@ const docs: DocPage[] = [
   {
     id: "quickstart",
     section: "Getting Started",
-    title: "5-Minute Quickstart",
-    lede: "From a clean checkout to a verified receipt in two commands — then call the same flow over HTTP.",
+    title: "Quickstart",
+    lede: "Start the server from the repository root with go run ./cmd/agent-bazaar serve.",
     body: (
       <>
-        <h2 className="text-[1.15rem] font-semibold">1. Run the API</h2>
+        <h2 className="text-[1.15rem] font-semibold">1. Check the API</h2>
         <CodeTabs
           tabs={[
             {
@@ -121,18 +114,18 @@ const docs: DocPage[] = [
             },
             {
               label: "Go",
-              code: `go run ./cmd/agentpay serve
-# listening on :8080`,
+              code: `go run ./cmd/agent-bazaar serve
+# listening on 127.0.0.1:8080`,
             },
             {
               label: "TypeScript",
               code: `await fetch('/v1/health').then((r) => r.json());
-// { ok: true, service: "agentpay" }`,
+// { ok: true, service: "agent-bazaar", ... }`,
             },
           ]}
           response={`{
   "ok": true,
-  "service": "agentpay",
+  "service": "agent-bazaar",
   "time": "2026-12-19T12:00:00Z"
 }`}
         />
@@ -151,11 +144,13 @@ const docs: DocPage[] = [
             {
               label: "Go",
               code: `eng := engine.New()
-n, err := eng.Demo(engine.ScenarioWithinMandate, true)
+n, err := eng.Demo(engine.ScenarioWithinMandate, false)
 if err != nil {
   log.Fatal(err)
 }
-fmt.Println(n.Payment.Token, n.Receipt.ReceiptHash)`,
+if n.Deal != nil {
+  fmt.Println(n.Deal.RecordHash)
+}`,
             },
             {
               label: "TypeScript",
@@ -168,36 +163,33 @@ fmt.Println(n.Payment.Token, n.Receipt.ReceiptHash)`,
   }),
 }).then((r) => r.json());
 
-console.log(n.payment.token, n.receipt.receiptHash);`,
+console.log(n.status, n.deal?.recordHash);`,
             },
           ]}
           response={`{
   "status": "completed",
-  "payment": {
-    "token": "ap_tok_9f2c1a…",
-    "amountCents": 7400,
-    "singleUse": true
-  },
-  "receipt": {
-    "receiptHash": "87ed26bee26b…",
-    "dealHash": "a1c3f0…"
+  "winnerMerchantId": "merchant-budget",
+  "deal": {
+    "schema": "urn:agent-bazaar:negotiation:v1:deal-record",
+    "transcriptHash": "a1d7a64b6d96…",
+    "recordHash": "e5b29a2f5476…"
   }
 }`}
         />
-        <h2 className="mt-8 text-[1.15rem] font-semibold">3. Verify the receipt</h2>
+        <h2 className="mt-8 text-[1.15rem] font-semibold">3. Verify the deal record</h2>
         <CodeTabs
           tabs={[
             {
               label: "curl",
-              code: `curl -s -X POST http://127.0.0.1:8080/v1/receipts/verify \\
+              code: `curl -s -X POST http://127.0.0.1:8080/v1/deals/verify \\
   -H 'Content-Type: application/json' \\
   -d '{
-    "receipt": { "...": "paste receipt object from step 2" }
+    "deal": { "...": "paste the deal object from step 2" }
   }'`,
             },
             {
               label: "Go",
-              code: `ok, computed, err := agentpay.VerifyReceipt(n.Receipt)
+              code: `ok, computed, err := agentbazaar.VerifyDealRecord(n.Deal)
 if err != nil {
   log.Fatal(err)
 }
@@ -205,10 +197,10 @@ fmt.Println(ok, computed)`,
             },
             {
               label: "TypeScript",
-              code: `const res = await fetch('/v1/receipts/verify', {
+              code: `const res = await fetch('/v1/deals/verify', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ receipt: n.receipt }),
+  body: JSON.stringify({ deal: n.deal }),
 }).then((r) => r.json());
 
 console.log(res.valid, res.computedHash);`,
@@ -216,14 +208,14 @@ console.log(res.valid, res.computedHash);`,
           ]}
           response={`{
   "valid": true,
-  "receiptHash": "87ed26bee26b…",
-  "computedHash": "87ed26bee26b…",
+  "recordHash": "e5b29a2f5476…",
+  "computedHash": "e5b29a2f5476…",
   "verifiedAt": "2026-12-19T12:00:01Z"
 }`}
         />
         <Callout>
-          Open the Live Demo at <code className="font-mono text-[12px]">/demo</code> for step-by-step
-          playback against this same engine.
+          Open the Live Demo at <code className="font-mono text-[12px]">/demo</code> to step through
+          a negotiation using the same engine.
         </Callout>
       </>
     ),
@@ -232,34 +224,33 @@ console.log(res.valid, res.computedHash);`,
     id: "local-setup",
     section: "Getting Started",
     title: "Local Setup",
-    lede: "Go 1.22+ for the engine; Node 20+ for the web app.",
+    lede: "Use Go 1.22 or later for the server and Node.js 22.12 or later for the web app.",
     body: (
       <>
         <h2 className="text-[1.15rem] font-semibold">Backend</h2>
         <CodeBlock
           code={`go test ./...
 go vet ./...
-go build -o agentpay ./cmd/agentpay
-./agentpay serve --addr :8080`}
+go build -o agent-bazaar ./cmd/agent-bazaar
+./agent-bazaar serve --addr 127.0.0.1:8080`}
         />
         <h2 className="mt-8 text-[1.15rem] font-semibold">Web app</h2>
         <CodeBlock
           code={`cd apps/web
-npm install
-npm run dev          # proxies /v1 → :8080
+npm ci
+npm run dev          # proxies /v1 to port 8080
 npm run build
-npx tsc --noEmit`}
+npm run lint`}
         />
         <p className="text-muted">
-          Serve the built SPA from the Go binary with{" "}
-          <code className="font-mono text-[12px]">agentpay serve --static apps/web/dist</code>.
+          Serve the built web app from the repository root with{" "}
+          <code className="font-mono text-[12px]">./agent-bazaar serve --static apps/web/dist</code>.
         </p>
-        <h2 className="mt-8 text-[1.15rem] font-semibold">Python prototype</h2>
+        <h2 className="mt-8 text-[1.15rem] font-semibold">Python implementation</h2>
         <p className="text-muted">
-          The original Python packages under <code className="font-mono text-[12px]">packages/</code>{" "}
-          and <code className="font-mono text-[12px]">apps/demo/</code> are archived reference
-          prototypes. The primary backend is Go — prefer{" "}
-          <code className="font-mono text-[12px]">cmd/agentpay</code> for all new work.
+          The original Python implementation remains available in{" "}
+          <code className="font-mono text-[12px]">packages/</code>. Run its command-line demo with{" "}
+          <code className="font-mono text-[12px]">python3 apps/demo/run_negotiation.py</code>.
         </p>
       </>
     ),
@@ -268,7 +259,7 @@ npx tsc --noEmit`}
     id: "mandates",
     section: "Core Concepts",
     title: "Mandates & Limits",
-    lede: "A mandate is the authority you give a buyer agent — hard caps that must never break, and a soft auto-approve threshold.",
+    lede: "A mandate defines the terms a buyer agent may accept and when it must ask for approval.",
     body: (
       <>
         <CodeBlock
@@ -286,17 +277,22 @@ npx tsc --noEmit`}
         />
         <ul className="list-disc space-y-2 pl-5 text-muted">
           <li>
-            <span className="text-ink">Hard max</span> — deals above{" "}
-            <code className="font-mono text-[12px]">maxUnitPriceCents</code> are rejected with{" "}
-            <code className="font-mono text-[12px]">MANDATE_EXCEEDED</code>.
+            <span className="text-ink">Maximum price</span> — The buyer never accepts a unit price
+            above <code className="font-mono text-[12px]">maxUnitPriceCents</code>.
           </li>
           <li>
-            <span className="text-ink">Soft cap</span> — between auto-approve and hard max, the flow
-            pauses for human consent.
+            <span className="text-ink">Approval threshold</span> — If the selected price is above{" "}
+            <code className="font-mono text-[12px]">autoApproveMaxCents</code> and within the maximum,
+            the negotiation pauses for human approval. A value of zero or an omitted threshold
+            disables this additional approval step.
           </li>
           <li>
-            <span className="text-ink">Terms</span> — warranty floor, shipping ceiling, SKU, currency,
-            quantity, expiry, allowed agent ID.
+            <span className="text-ink">Other terms</span> — The offer must match the SKU, currency,
+            and quantity, and meet the minimum warranty and optional maximum shipping time.
+          </li>
+          <li>
+            <span className="text-ink">Authorization</span> — Optional expiration and buyer agent
+            restrictions are checked when the negotiation is created.
           </li>
         </ul>
       </>
@@ -306,13 +302,14 @@ npx tsc --noEmit`}
     id: "agent-identity",
     section: "Core Concepts",
     title: "Agent Identity",
-    lede: "Every negotiation names a buyer agent and a merchant agent. Mandates can allow-list a specific buyer.",
+    lede: "Every negotiation names a buyer agent and a merchant agent. A mandate can restrict which buyer agent may use it.",
     body: (
       <>
         <p className="text-muted">
-          If <code className="font-mono text-[12px]">allowedAgentId</code> is set and the caller
-          does not match, Agent Pay returns{" "}
-          <code className="font-mono text-[12px]">AGENT_UNREGISTERED</code> before any offer is sent.
+          If <code className="font-mono text-[12px]">allowedAgentId</code> is set and the buyer does
+          not match, Agent Bazaar ends the negotiation with{" "}
+          <code className="font-mono text-[12px]">AGENT_UNREGISTERED</code>. Agent identifiers are
+          labels; the local server does not authenticate agents.
         </p>
         <CodeBlock
           code={`{
@@ -328,16 +325,27 @@ npx tsc --noEmit`}
     id: "negotiation-acts",
     section: "Core Concepts",
     title: "Structured Negotiation Acts",
-    lede: "Chat persuades; structured acts bind. The session state machine enforces turn-taking.",
+    lede: "Structured acts determine the state of a negotiation. Optional commentary does not change its terms.",
     body: (
       <>
         <p className="text-muted">
-          Supported kinds: <code className="font-mono text-[12px]">offer</code>,{" "}
-          <code className="font-mono text-[12px]">counteroffer</code>,{" "}
-          <code className="font-mono text-[12px]">accept</code>,{" "}
-          <code className="font-mono text-[12px]">reject</code>,{" "}
-          <code className="font-mono text-[12px]">withdraw</code>. JSON Schemas live under{" "}
-          <code className="font-mono text-[12px]">schemas/negotiation/v1/</code>.
+          The buyer opens a separate session with each merchant. Agents take turns sending offers
+          and counteroffers until one party accepts or the negotiation ends.
+        </p>
+        <ul className="list-disc space-y-2 pl-5 text-muted">
+          <li><code>offer</code> — Opens a session with proposed terms.</li>
+          <li><code>counteroffer</code> — Replaces the previous offer and passes the turn.</li>
+          <li><code>accept</code> — Accepts the latest offer and completes the session.</li>
+          <li><code>reject</code> — Declines the current offer.</li>
+          <li><code>withdraw</code> — Ends the session.</li>
+        </ul>
+        <p className="text-muted">
+          Go acts use a flat JSON structure with <code>kind</code>, <code>actId</code>,{" "}
+          <code>sessionId</code>, <code>round</code>, <code>sequence</code>, <code>sender</code>,
+          and optional <code>inReplyTo</code>, <code>terms</code>, and <code>commentary</code>.
+          The Python implementation uses the envelope format in{" "}
+          <code>schemas/negotiation/v1/</code>. Both implementations share the goods terms and
+          deal record formats.
         </p>
       </>
     ),
@@ -345,8 +353,8 @@ npx tsc --noEmit`}
   {
     id: "approvals",
     section: "Core Concepts",
-    title: "Human-in-the-Loop Approvals",
-    lede: "When a winning deal sits between the soft and hard caps, status becomes approval_required.",
+    title: "Human Approval",
+    lede: "When the selected offer exceeds the automatic approval threshold, the negotiation pauses with status approval_required.",
     body: (
       <>
         <CodeTabs
@@ -362,44 +370,57 @@ npx tsc --noEmit`}
           ]}
         />
         <p className="mt-4 text-muted">
-          Decline mints nothing. Approve mints the scoped token and seals the receipt.
+          Approving creates the deal record. Declining ends the negotiation with status{" "}
+          <code>declined</code>. Approval applies only to offers that satisfy every hard limit in
+          the mandate.
         </p>
       </>
     ),
   },
   {
-    id: "scoped-tokens",
+    id: "deal-records",
     section: "Core Concepts",
-    title: "Scoped Payment Tokens",
-    lede: "A simulated single-use credential bound to merchant, amount, SKU, and deal hash.",
+    title: "Deal Records",
+    lede: "A completed negotiation produces a deal record containing the agreed terms and the participants.",
     body: (
       <>
-        <CodeBlock
-          code={`{
-  "token": "ap_tok_9f2c1a…",
-  "dealHash": "a1c3…",
-  "amountCents": 7400,
-  "currency": "USD",
-  "merchantAgentId": "merchant-budget",
-  "singleUse": true,
-  "status": "settled"
-}`}
-        />
-        <Callout>These tokens never hit a real card network. They exist for demos and integration tests.</Callout>
-      </>
-    ),
+        <CodeBlock code={`{
+  "schema": "urn:agent-bazaar:negotiation:v1:deal-record",
+  "sessionId": "sess_merchant-budget_6c18c13e",
+  "contextId": "ctx_81021a9aa5c4",
+  "acceptedActId": "act_e1d8b5c78104",
+  "terms": {
+    "dealType": "goods",
+    "sku": "WH-1000XM5",
+    "title": "Sony WH-1000XM5",
+    "quantity": 1,
+    "unitPriceCents": 7400,
+    "currency": "USD",
+    "warrantyMonths": 12,
+    "shippingDays": 5,
+    "returnsDays": 30
   },
-  {
-    id: "receipts",
-    section: "Core Concepts",
-    title: "Verifiable Receipts",
-    lede: "Receipts hash RFC 8785-style canonical JSON with SHA-256. Either party recomputes and compares.",
-    body: (
-      <>
+  "parties": {
+    "buyer": {
+      "agentId": "buyer-demo-001"
+    },
+    "merchant": {
+      "agentId": "merchant-budget"
+    }
+  },
+  "transcriptHash": "a1d7a64b6d960899c2635aa9058440df2b655b6f27413f0af27180c135fd1b7d",
+  "recordHash": "e5b29a2f5476ebd65dab01523d149b0e51222dca8ab0f515a83a547559dfb61c"
+}`} />
         <p className="text-muted">
-          Call <code className="font-mono text-[12px]">POST /v1/receipts/verify</code> with the
-          receipt object, or use <code className="font-mono text-[12px]">agentpay.VerifyReceipt</code>{" "}
-          in Go.
+          <code>transcriptHash</code> covers the structured acts in the selected session, excluding
+          commentary. <code>recordHash</code> covers the deal record itself, excluding{" "}
+          <code>recordHash</code>. Both are SHA-256 hashes of compact JSON with sorted keys and
+          escaped non-ASCII characters.
+        </p>
+        <p className="text-muted">
+          Send the deal record to <code>POST /v1/deals/verify</code> in a <code>deal</code> field,
+          or call <code>agentbazaar.VerifyDealRecord</code> in Go. These hashes detect changes to
+          a record; they are unsigned and do not authenticate the participants.
         </p>
       </>
     ),
@@ -407,14 +428,27 @@ npx tsc --noEmit`}
   {
     id: "register-merchant",
     section: "Guides",
-    title: "Registering a Merchant Agent",
-    lede: "Demo merchants live in internal/merchants. Each persona exposes a transparent policy.",
+    title: "Merchant Directory",
+    lede: "The Go server includes three sample merchants, each with its own pricing and terms.",
     body: (
       <>
+        <ul className="list-disc space-y-2 pl-5 text-muted">
+          <li><strong>Premium Audio Co</strong> — Higher prices and faster shipping.</li>
+          <li><strong>Budget Electronics</strong> — Lower prices and standard shipping.</li>
+          <li><strong>Warranty Plus Shop</strong> — A longer default warranty.</li>
+        </ul>
+        <CodeBlock
+          code={`curl -s 'http://127.0.0.1:8080/v1/merchants?sku=WH-1000XM5'
+curl -s 'http://127.0.0.1:8080/v1/merchants?q=warranty'`}
+        />
         <p className="text-muted">
-          Default personas: <strong>Premium Direct</strong>, <strong>Budget Warehouse</strong>,{" "}
-          <strong>Extended Care</strong>. List them via{" "}
-          <code className="font-mono text-[12px]">GET /v1/merchants</code>.
+          The <code>sku</code> parameter matches a product exactly. The <code>q</code> parameter
+          performs a case-insensitive search across merchant names, products, and tags.
+        </p>
+        <p className="text-muted">
+          To add a merchant to the Go server, append a <code>Persona</code> to{" "}
+          <code>Default()</code> in <code>internal/merchants/merchants.go</code> and restart the
+          server. The Python directory service also supports registering merchants over HTTP.
         </p>
       </>
     ),
@@ -423,34 +457,19 @@ npx tsc --noEmit`}
     id: "customize-policies",
     section: "Guides",
     title: "Customizing Policies",
-    lede: "MerchantPolicy sets list price, floor, warranty/shipping levers, and allowed term knobs.",
+    lede: "Each merchant defines its list price, minimum price, warranty limits, and shipping limits.",
     body: (
       <>
         <p className="text-muted">
-          Edit <code className="font-mono text-[12px]">internal/merchants/merchants.go</code> or pass
-          mandate overrides when creating a negotiation from the Live Demo.
+          Edit the merchant definitions in <code>internal/merchants/merchants.go</code>. The{" "}
+          <code>CounterTerms</code> function in the same file determines whether a merchant accepts
+          an offer or responds with a counteroffer.
         </p>
-      </>
-    ),
-  },
-  {
-    id: "webhooks",
-    section: "Guides",
-    title: "Handling Webhooks (Simulated)",
-    lede: "Completed negotiations include a simulated payment.settled webhook payload on the negotiation object.",
-    body: (
-      <>
-        <CodeBlock
-          code={`{
-  "type": "payment.settled",
-  "data": {
-    "negotiationId": "neg_…",
-    "token": "ap_tok_…",
-    "receiptHash": "…",
-    "amountCents": 7400
-  }
-}`}
-        />
+        <p className="text-muted">
+          To change the buyer's limits, pass mandate overrides when creating a negotiation or edit
+          them in the Live Demo. For demonstration purposes, the server exposes merchant policies
+          and includes them in the negotiation timeline.
+        </p>
       </>
     ),
   },
@@ -458,15 +477,15 @@ npx tsc --noEmit`}
     id: "testing",
     section: "Guides",
     title: "Testing & Scenarios",
-    lede: "Five presets cover the happy path, human approval, hard reject, expiry, and unknown agents.",
+    lede: "Five scenarios demonstrate automatic acceptance, human approval, and rejected negotiations.",
     body: (
       <>
         <ul className="list-disc space-y-2 pl-5 text-muted">
           <li>
-            <code className="font-mono text-[12px]">within-mandate</code> — auto-pay
+            <code className="font-mono text-[12px]">within-mandate</code> — automatic acceptance and a deal record
           </li>
           <li>
-            <code className="font-mono text-[12px]">needs-approval</code> — soft cap pause
+            <code className="font-mono text-[12px]">needs-approval</code> — pauses for human approval
           </li>
           <li>
             <code className="font-mono text-[12px]">hard-cap-exceeded</code> —{" "}
@@ -491,7 +510,7 @@ npx tsc --noEmit`}
     id: "errors",
     section: "Guides",
     title: "Error Codes Reference",
-    lede: "All errors use a structured envelope: { code, message, details }.",
+    lede: "HTTP errors use the envelope { error: { code, message, details } }. Negotiation failures are also reported in the negotiation's error field.",
     body: (
       <>
         <div className="overflow-x-auto rounded-[6px] border border-bg2">
@@ -504,13 +523,13 @@ npx tsc --noEmit`}
             </thead>
             <tbody className="divide-y divide-bg2">
               {[
-                ["MANDATE_EXCEEDED", "Hard price/warranty/shipping/SKU rule failed"],
+                ["MANDATE_EXCEEDED", "No offer satisfies the buyer mandate"],
                 ["MANDATE_EXPIRED", "expiresAt is in the past"],
                 ["AGENT_UNREGISTERED", "Buyer agent not on allow-list"],
-                ["IDEMPOTENCY_CONFLICT", "Same key, different mandate"],
-                ["APPROVAL_REQUIRED", "Soft cap exceeded (status, not always error)"],
-                ["DECLINED", "Human declined consent"],
-                ["NOT_FOUND", "Unknown negotiation id"],
+                ["IDEMPOTENCY_CONFLICT", "Idempotency key reused with a different maximum price"],
+                ["POLICY_VIOLATION", "Offer violates a merchant policy"],
+                ["DECLINED", "User declined the selected offer"],
+                ["NOT_FOUND", "Unknown negotiation ID"],
                 ["INVALID_REQUEST", "Malformed body or wrong state transition"],
               ].map(([code, when]) => (
                 <tr key={code}>

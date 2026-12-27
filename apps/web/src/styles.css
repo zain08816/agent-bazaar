@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Gruvbox Dark — Agent Pay bazaar tokens */
+/* Agent Bazaar color and style tokens */
 @theme {
   --color-bg0h: #1d2021;
   --color-bg0: #282828;

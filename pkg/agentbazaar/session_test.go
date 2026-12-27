@@ -1,4 +1,4 @@
-package agentpay
+package agentbazaar
 
 import "testing"
 
@@ -55,5 +55,28 @@ func TestSessionTurnEnforcement(t *testing.T) {
 	})
 	if err == nil || err.(*APIError).Code != ErrNotYourTurn {
 		t.Fatalf("expected NOT_YOUR_TURN, got %v", err)
+	}
+}
+
+func TestInvalidOfferLeavesSessionUnchanged(t *testing.T) {
+	s := NewSession("sess-3", "b", "m", PartyBuyer, 2)
+	if err := s.Apply(Act{Kind: ActOffer, ActID: "a1", Sequence: 1, Sender: PartyBuyer}); err == nil {
+		t.Fatal("expected missing terms to fail")
+	}
+	if s.State != StateActive || s.Round != 0 || s.CurrentTurn != nil || len(s.Transcript) != 0 {
+		t.Fatalf("invalid opening offer changed session: %+v", s)
+	}
+
+	terms := GoodsTerms{DealType: "goods", SKU: "X", Quantity: 1, UnitPriceCents: 100, Currency: "USD"}
+	if err := s.Apply(Act{Kind: ActOffer, ActID: "a1", Sequence: 1, Sender: PartyBuyer, Terms: &terms}); err != nil {
+		t.Fatal(err)
+	}
+	changed := terms
+	changed.SKU = "Y"
+	if err := s.Apply(Act{Kind: ActCounteroffer, ActID: "a2", Sequence: 2, Sender: PartyMerchant, InReplyTo: StringPtr("a1"), Terms: &changed}); err == nil {
+		t.Fatal("expected changed SKU to fail")
+	}
+	if s.Round != 1 || s.Sequence != 1 || *s.CurrentTurn != PartyMerchant || len(s.Transcript) != 1 {
+		t.Fatalf("invalid counteroffer changed session: %+v", s)
 	}
 }

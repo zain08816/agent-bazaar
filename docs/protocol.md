@@ -1,173 +1,164 @@
-# Bazaar Negotiation Protocol v1
+# Negotiation protocol
 
-Extension URI: `https://agent-bazaar.dev/extensions/negotiate/v1`
+Agent Bazaar defines a JSON-based protocol for bilateral negotiation over goods. Each session is between one buyer and one merchant. Sessions belonging to the same shopping trip share a `contextId`.
 
-Schema URN prefix: `urn:agent-bazaar:negotiation:v1`
+This document describes the Go implementation. The [Python protocol documentation](python/protocol.md) describes the original Python message format.
 
-## Design principles
+## Messages
 
-1. **Structured acts are binding.** Text parts are commentary.
-2. **Turn-taking is enforced in code**, not by prompt.
-3. **Integer cents** for all money fields.
-4. **One currency per session**, fixed at first offer.
-5. **A2A Task = session.** Same `taskId` until terminal.
-
-## Envelope
-
-Every negotiation act is a JSON object in an A2A Message `data` part:
+Go negotiation acts use a flat structure:
 
 ```json
 {
-  "schema": "urn:agent-bazaar:negotiation:v1:offer",
-  "actId": "550e8400-e29b-41d4-a716-446655440000",
-  "sessionId": "task-id-from-a2a",
-  "inReplyTo": null,
-  "round": 1,
-  "sequence": 1,
-  "timestamp": "2026-08-19T05:00:00Z",
-  "expiresAt": "2026-08-19T06:00:00Z",
-  "payload": { }
+  "kind": "counteroffer",
+  "actId": "act_8f77f12b0805",
+  "sessionId": "sess_merchant-budget_6c18c13e",
+  "round": 2,
+  "sequence": 2,
+  "sender": "merchant",
+  "inReplyTo": "act_d6dd423a22a6",
+  "terms": {
+    "dealType": "goods",
+    "sku": "WH-1000XM5",
+    "title": "Sony WH-1000XM5",
+    "quantity": 1,
+    "unitPriceCents": 7400,
+    "currency": "USD",
+    "warrantyMonths": 12,
+    "shippingDays": 5,
+    "returnsDays": 30
+  },
+  "commentary": "List $84.99 \u2192 counter $74.00 (floor $74.00) \u00b7 warranty 12 mo \u00b7 ship 5 d"
 }
 ```
 
-| Field | Required | Description |
-| --- | --- | --- |
-| `schema` | yes | Act type URN |
-| `actId` | yes | UUID for this act |
-| `sessionId` | yes | A2A task ID |
-| `inReplyTo` | no | `actId` of prior offer (required for counter/accept/reject) |
-| `round` | yes | Increments on each counteroffer |
-| `sequence` | yes | Monotonic per session, all message types |
-| `timestamp` | yes | ISO 8601 UTC |
-| `expiresAt` | yes | Offer invalid after this time |
-| `payload` | yes | Act-specific body |
+| Field | Description |
+| --- | --- |
+| `kind` | Act type: `offer`, `counteroffer`, `accept`, `reject`, or `withdraw` |
+| `actId` | Unique identifier for the act |
+| `sessionId` | Identifier of the negotiation session |
+| `round` | Negotiation round, starting at 1 |
+| `sequence` | Position in the session, starting at 1 and increasing by 1 for every act |
+| `sender` | `buyer` or `merchant` |
+| `inReplyTo` | Identifier of the latest offer or counteroffer; required for counteroffers, acceptances, and rejections |
+| `terms` | Goods terms; required for offers and counteroffers |
+| `commentary` | Optional natural-language commentary, which does not affect the negotiation or its hashes |
+
+The Python implementation wraps acts in an envelope with a `schema` field and a `payload` object, as defined by the [JSON Schema files](../schemas/negotiation/v1). Both implementations use the same formats for goods terms and deal records.
 
 ## Act types
 
-| Schema suffix | Sender | Effect |
+| Act | Effect |
+| --- | --- |
+| `offer` | Opens a session. Only the session initiator can send it. |
+| `counteroffer` | Replaces the previous offer with new terms and passes the turn to the other party |
+| `accept` | Accepts the latest offer and completes the session |
+| `reject` | Declines the current offer. The rejecting party receives the turn, unless the round limit has been reached, in which case the session ends. |
+| `withdraw` | Ends a session that has not yet terminated |
+
+## Goods terms
+
+| Field | Required | Description |
 | --- | --- | --- |
-| `:offer` | Initiator only (round 1) | Opens negotiation |
-| `:counteroffer` | Turn holder | Rejects prior implicitly; new terms |
-| `:accept` | Turn holder | Terminal — agree to prior offer |
-| `:reject` | Turn holder | Decline prior; turn stays with rejector for new offer |
-| `:withdraw` | Either party | Terminal — no deal |
+| `dealType` | Yes | `goods` |
+| `sku` | Yes | Product identifier |
+| `quantity` | Yes | Number of units |
+| `unitPriceCents` | Yes | Price per unit in minor currency units |
+| `currency` | Yes | Currency code, such as `USD` |
+| `title` | No | Product name |
+| `warrantyMonths` | No | Warranty period in months |
+| `shippingDays` | No | Shipping time in days |
+| `returnsDays` | No | Return period in days |
+| `notes` | No | Additional notes |
 
-## Goods terms (`payload.terms`)
+See the [goods terms schema](../schemas/negotiation/v1/goods-terms.schema.json) for field constraints. The first offer establishes the session's SKU and currency. Later offers must use the same values.
 
-```json
-{
-  "dealType": "goods",
-  "sku": "WH-1000XM5",
-  "title": "Sony WH-1000XM5",
-  "quantity": 1,
-  "unitPriceCents": 7900,
-  "currency": "USD",
-  "warrantyMonths": 24,
-  "shippingDays": 3,
-  "returnsDays": 30,
-  "notes": "optional free-text, non-binding"
-}
-```
+## Session rules
 
-### Validation rules
+A session starts in `active` and moves to `negotiating` after the opening offer. The recipient of an offer or counteroffer must respond, except that either party may withdraw. Each counteroffer increases the round by one.
 
-- `unitPriceCents >= 0`, integer
-- `quantity >= 1`, integer
-- `currency` ISO 4217, immutable after round 1
-- `warrantyMonths`, `shippingDays`, `returnsDays` non-negative integers
+The default limit is 10 rounds; the Go engine creates sessions with a limit of 12 and allows up to four response iterations per merchant. An invalid act leaves the session unchanged.
 
-## Buyer mandate (client-side, not sent on wire in v1)
+## Buyer mandates
 
-```json
-{
-  "sku": "WH-1000XM5",
-  "maxUnitPriceCents": 8000,
-  "minWarrantyMonths": 24,
-  "currency": "USD",
-  "quantity": 1
-}
-```
+| Field | Description |
+| --- | --- |
+| `sku` | Requested product |
+| `maxUnitPriceCents` | Maximum acceptable unit price |
+| `autoApproveMaxCents` | If positive, prices above this threshold require human approval |
+| `currency` | Currency; defaults to `USD` |
+| `quantity` | Requested quantity; defaults to 1 |
+| `minWarrantyMonths` | Minimum acceptable warranty |
+| `maxShippingDays` | Optional maximum shipping time |
+| `expiresAt` | Optional RFC 3339 expiration time |
+| `allowedAgentId` | Optional identifier of the only buyer agent permitted to use the mandate |
+| `category` | Optional product category metadata |
 
-Buyer agent MUST NOT send `accept` for terms violating mandate without human approval (`input-required`).
+The engine checks expiration and the buyer agent when creating a negotiation. Human approval cannot override the mandate's hard limits.
 
-## Merchant policy (server-side)
+## Merchant policies
 
-```json
-{
-  "sku": "WH-1000XM5",
-  "listUnitPriceCents": 8999,
-  "floorUnitPriceCents": 7500,
-  "maxDiscountPercent": 15,
-  "allowedLevers": ["unitPriceCents", "warrantyMonths", "shippingDays"],
-  "requiresApprovalAboveCents": 8200
-}
-```
+A merchant policy defines the product, currency, list price, minimum price, maximum warranty, and minimum shipping time. Each merchant also defines default warranty, shipping, and return terms. See [`internal/merchants/merchants.go`](../internal/merchants/merchants.go) for the sample policies and strategies.
 
-## State machine
+## Deal records
 
-```
-                    ┌─────────┐
-                    │ ACTIVE  │  (task created, no offer yet)
-                    └────┬────┘
-                         │ offer
-                         ▼
-                    ┌─────────────┐
-         ┌─────────│ NEGOTIATING │─────────┐
-         │         └──────┬──────┘         │
-         │ counter        │ accept         │ withdraw
-         │ (turn flip)    ▼                ▼
-         └────────► NEGOTIATING      COMPLETED / WITHDRAWN
-                         │
-                         │ reject (round < max)
-                         ▼
-                    NEGOTIATING (turn = rejector)
-                         │
-                         │ reject (round = max) / timeout
-                         ▼
-                    REJECTED / EXPIRED
-```
-
-### Turn rule
-
-After an offer or counteroffer, **only the receiver** may send: counteroffer, accept, reject, or withdraw.
-
-Withdraw may be sent by either party at any time after session is ACTIVE.
-
-## Deal record (artifact)
-
-Produced on `accept`. Both parties SHOULD compute the same hash.
+A completed negotiation produces one deal record for the selected merchant:
 
 ```json
 {
   "schema": "urn:agent-bazaar:negotiation:v1:deal-record",
-  "sessionId": "...",
-  "contextId": "...",
-  "acceptedActId": "...",
-  "terms": { },
-  "parties": {
-    "buyer": { "agentId": "...", "endpoint": "..." },
-    "merchant": { "agentId": "...", "endpoint": "..." }
+  "sessionId": "sess_merchant-budget_6c18c13e",
+  "contextId": "ctx_81021a9aa5c4",
+  "acceptedActId": "act_e1d8b5c78104",
+  "terms": {
+    "dealType": "goods",
+    "sku": "WH-1000XM5",
+    "title": "Sony WH-1000XM5",
+    "quantity": 1,
+    "unitPriceCents": 7400,
+    "currency": "USD",
+    "warrantyMonths": 12,
+    "shippingDays": 5,
+    "returnsDays": 30
   },
-  "transcriptHash": "sha256-of-ordered-act-ids",
-  "recordHash": "sha256-of-canonical-record-without-this-field"
+  "parties": {
+    "buyer": {
+      "agentId": "buyer-demo-001"
+    },
+    "merchant": {
+      "agentId": "merchant-budget"
+    }
+  },
+  "transcriptHash": "a1d7a64b6d960899c2635aa9058440df2b655b6f27413f0af27180c135fd1b7d",
+  "recordHash": "e5b29a2f5476ebd65dab01523d149b0e51222dca8ab0f515a83a547559dfb61c"
 }
 ```
 
-Canonicalization: RFC 8785 JCS (same approach as A2CN, optional in v1 tests).
+The record contains the accepted terms, the participants, the identifier of the acceptance, and two hashes. See the [deal record schema](../schemas/negotiation/v1/deal-record.schema.json).
 
-## Errors
+### Hashing
 
-| Code | When |
+`transcriptHash` is the SHA-256 hash of the selected session's transcript ordered by sequence number. Each entry contains `actId`, `kind`, `sequence`, `round`, `sender`, `inReplyTo` (`null` if absent), and, when present, `terms`. Commentary is excluded.
+
+`recordHash` is the SHA-256 hash of the deal record with `recordHash` omitted.
+
+Both hashes use UTF-8 encoded JSON with object keys sorted, no insignificant whitespace, and non-ASCII characters escaped as Unicode sequences. In Python:
+
+```python
+json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+```
+
+Verify a record with [`POST /v1/deals/verify`](http-api.md#verify-a-deal-record). The endpoint checks the record hash. To check the transcript, recompute its hash from the selected session. These hashes detect changes to a record; they are unsigned and do not authenticate either participant.
+
+## Session errors
+
+| Code | Cause |
 | --- | --- |
-| `NOT_YOUR_TURN` | Act from wrong party |
-| `INVALID_SEQUENCE` | Gap or duplicate sequence |
-| `EXPIRED_OFFER` | `expiresAt` in the past |
-| `MANDATE_EXCEEDED` | Accept would violate buyer mandate |
-| `POLICY_VIOLATION` | Counter violates merchant floor |
-| `UNKNOWN_SKU` | SKU not in merchant catalog |
-
-Return as A2A agent message text + optional `data` error object; do not advance state.
-
-## Compatibility note
-
-This profile is **A2CN-inspired, not A2CN-compatible**. Field names and transport differ. If A2CN or an A2A standard extension wins later, we can add an adapter layer.
+| `SESSION_TERMINAL` | The session has already ended |
+| `SESSION_WRONG_STATE` | The act is invalid for the current state |
+| `NOT_YOUR_TURN` | The sender is not allowed to send the act |
+| `INVALID_SEQUENCE` | The sequence number is not the next expected number |
+| `INVALID_REPLY` | The act does not reference the latest offer |
+| `INVALID_ACT` | Required terms are missing, or the SKU or currency changed |
+| `UNKNOWN_ACT` | The act type is unknown |
+| `MAX_ROUNDS` | A counteroffer exceeds the round limit |

@@ -49,12 +49,16 @@
       "type": "string",
       "format": "date-time"
     },
+    "sender": {
+      "type": "string",
+      "enum": ["buyer", "merchant"]
+    },
     "payload": {
       "type": "object",
       "required": ["terms"],
       "properties": {
         "terms": {
-          "$ref": "goods-terms.schema.json"
+          "$ref": "urn:agent-bazaar:negotiation:v1:goods-terms"
         }
       }
     }

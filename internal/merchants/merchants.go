@@ -1,7 +1,7 @@
 // Package merchants provides the three demo merchant agent personas.
 package merchants
 
-import "github.com/zain08816/agent-bazaar/pkg/agentpay"
+import "github.com/zain08816/agent-bazaar/pkg/agentbazaar"
 
 const (
 	DefaultSKU   = "WH-1000XM5"
@@ -10,26 +10,26 @@ const (
 
 // Persona is a named merchant with a deterministic negotiation style.
 type Persona struct {
-	AgentID         string               `json:"agentId"`
-	Name            string               `json:"name"`
-	Endpoint        string               `json:"endpoint"`
-	Style           string               `json:"style"` // premium | budget | warranty
-	ConcessionCents int                  `json:"concessionCents"`
-	Policy          agentpay.MerchantPolicy `json:"policy"`
+	AgentID         string                     `json:"agentId"`
+	Name            string                     `json:"name"`
+	Endpoint        string                     `json:"endpoint"`
+	Style           string                     `json:"style"` // premium | budget | warranty
+	ConcessionCents int                        `json:"concessionCents"`
+	Policy          agentbazaar.MerchantPolicy `json:"policy"`
 }
 
-// Default returns Premium Direct, Budget Warehouse, and Extended Care.
+// Default returns Premium Audio Co, Budget Electronics, and Warranty Plus Shop.
 func Default() []Persona {
 	sku := DefaultSKU
 	title := DefaultTitle
 	return []Persona{
 		{
 			AgentID:         "merchant-premium",
-			Name:            "Premium Direct",
+			Name:            "Premium Audio Co",
 			Endpoint:        "http://127.0.0.1:8001",
 			Style:           "premium",
 			ConcessionCents: 250,
-			Policy: agentpay.MerchantPolicy{
+			Policy: agentbazaar.MerchantPolicy{
 				SKU:                   sku,
 				Title:                 title,
 				ListUnitPriceCents:    8999,
@@ -46,11 +46,11 @@ func Default() []Persona {
 		},
 		{
 			AgentID:         "merchant-budget",
-			Name:            "Budget Warehouse",
+			Name:            "Budget Electronics",
 			Endpoint:        "http://127.0.0.1:8002",
 			Style:           "budget",
 			ConcessionCents: 100,
-			Policy: agentpay.MerchantPolicy{
+			Policy: agentbazaar.MerchantPolicy{
 				SKU:                   sku,
 				Title:                 title,
 				ListUnitPriceCents:    8499,
@@ -67,11 +67,11 @@ func Default() []Persona {
 		},
 		{
 			AgentID:         "merchant-warranty",
-			Name:            "Extended Care",
+			Name:            "Warranty Plus Shop",
 			Endpoint:        "http://127.0.0.1:8003",
 			Style:           "warranty",
 			ConcessionCents: 180,
-			Policy: agentpay.MerchantPolicy{
+			Policy: agentbazaar.MerchantPolicy{
 				SKU:                   sku,
 				Title:                 title,
 				ListUnitPriceCents:    8799,
@@ -100,7 +100,7 @@ func ByID(id string) (Persona, bool) {
 }
 
 // CounterTerms returns a counter-offer, or nil to accept the incoming terms.
-func CounterTerms(persona Persona, incoming agentpay.GoodsTerms) (*agentpay.GoodsTerms, error) {
+func CounterTerms(persona Persona, incoming agentbazaar.GoodsTerms) (*agentbazaar.GoodsTerms, error) {
 	policy := persona.Policy
 	clampedPrice := incoming.UnitPriceCents
 	if clampedPrice < policy.FloorUnitPriceCents {
@@ -122,7 +122,7 @@ func CounterTerms(persona Persona, incoming agentpay.GoodsTerms) (*agentpay.Good
 		returns = *incoming.ReturnsDays
 	}
 
-	probe := agentpay.GoodsTerms{
+	probe := agentbazaar.GoodsTerms{
 		DealType:       "goods",
 		SKU:            incoming.SKU,
 		Quantity:       incoming.Quantity,
@@ -199,7 +199,7 @@ func CounterTerms(persona Persona, incoming agentpay.GoodsTerms) (*agentpay.Good
 		s = policy.MinShippingDays
 	}
 
-	out := agentpay.GoodsTerms{
+	out := agentbazaar.GoodsTerms{
 		DealType:       "goods",
 		SKU:            policy.SKU,
 		Title:          policy.Title,

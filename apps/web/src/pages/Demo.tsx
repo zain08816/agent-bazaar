@@ -7,7 +7,7 @@ import {
   fetchMerchants,
   fetchScenarios,
   stepNegotiation,
-  verifyReceipt,
+  verifyDeal,
 } from "../lib/api";
 import {
   formatMoney,
@@ -20,7 +20,7 @@ import {
 } from "../lib/types";
 import { Check, Pause, Play, RotateCcw, ShieldCheck, SkipForward, X } from "lucide-react";
 
-type InspectorTab = "payload" | "checks" | "receipt";
+type InspectorTab = "payload" | "checks" | "deal";
 
 const defaultMandate: Mandate = {
   sku: "WH-1000XM5",
@@ -48,11 +48,7 @@ function stallStates(n: Negotiation | null, merchants: Merchant[]) {
     if (n) {
       const related = n.steps.filter((s) => s.merchantId === m.agentId);
       const isWinnerMerchant = n.winnerMerchantId === m.agentId;
-      const paid =
-        Boolean(n.payment) &&
-        (n.status === "completed" || n.payment?.status === "settled" || n.payment?.status === "authorized");
-
-      if (isWinnerMerchant && paid) {
+      if (isWinnerMerchant && n.deal) {
         state = "winner";
       } else if (
         related.some((s) => s.kind === "accept" || s.kind === "select_winner") ||
@@ -144,7 +140,7 @@ export function Demo() {
     setNegotiation(n);
     setSelectedStep(Math.max(0, n.steps.length - 1));
     if (n.status === "approval_required") setTab("checks");
-    if (n.status === "completed") setTab("receipt");
+    if (n.status === "completed") setTab("deal");
   }, []);
 
   const start = useCallback(async (): Promise<Negotiation | null> => {
@@ -264,7 +260,7 @@ export function Demo() {
     try {
       const n = await approveNegotiation(negotiation.id);
       applyNegotiation(n);
-      setTab("receipt");
+      setTab("deal");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Approve failed");
     } finally {
@@ -286,12 +282,12 @@ export function Demo() {
   };
 
   const verify = async () => {
-    if (!negotiation?.receipt) return;
+    if (!negotiation?.deal) return;
     setBusy(true);
     try {
-      const res = await verifyReceipt(negotiation.receipt);
+      const res = await verifyDeal(negotiation.deal);
       setVerifyResult({ valid: res.valid, hash: res.computedHash });
-      setTab("receipt");
+      setTab("deal");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Verify failed");
     } finally {
@@ -328,13 +324,13 @@ export function Demo() {
   const stallLabel = (state: StallState) => {
     switch (state) {
       case "bidding":
-        return "Bidding";
+        return "Negotiating";
       case "shortlisted":
         return "Shortlisted";
       case "winner":
-        return "Paid winner";
+        return "Agreed";
       default:
-        return "Quiet";
+        return "Waiting";
     }
   };
 
@@ -360,8 +356,8 @@ export function Demo() {
             Negotiation workbench
           </h1>
           <p className="mt-1 max-w-2xl text-[13px] text-fg3 sm:text-[14px]">
-            Haggling across three bazaar stalls via <code className="font-mono text-[12px] text-brass-bright">/v1</code>.
-            Shortlist quotes bind; only one paid winner leaves with a parchment receipt.
+            Negotiate with three merchants and select the best offer within your limits.
+            A completed negotiation produces a deal record.
           </p>
         </div>
         {negotiation && (
@@ -377,7 +373,7 @@ export function Demo() {
         <div className="mb-4 rounded-[5px] border border-terracotta/40 bg-bg1 px-4 py-3 text-[13px] text-parchment-light">
           API offline — run{" "}
           <code className="rounded bg-bg0h px-1.5 py-0.5 font-mono text-[12px] text-brass-bright">
-            go run ./cmd/agentpay serve
+            go run ./cmd/agent-bazaar serve
           </code>
         </div>
       )}
@@ -412,7 +408,7 @@ export function Demo() {
                   </span>
                 </div>
                 <div className="mt-2 flex items-baseline justify-between">
-                  <span className="font-mono text-[10px] uppercase tracking-wide text-fg4">Bid</span>
+                  <span className="font-mono text-[10px] uppercase tracking-wide text-fg4">Price</span>
                   <span className="font-mono text-[16px] font-semibold tabular text-brass-bright">
                     {price != null ? formatMoney(price) : "—"}
                   </span>
@@ -438,7 +434,7 @@ export function Demo() {
               : [
                   {
                     id: "within-mandate",
-                    name: "Within mandate — auto-pay",
+                    name: "Within mandate — automatic acceptance",
                     description: "",
                     expectedOutcome: "",
                     mandate: defaultMandate,
@@ -593,7 +589,7 @@ export function Demo() {
               <div className="flex h-full min-h-[280px] flex-col items-center justify-center text-center">
                 <p className="text-[14px] text-fg3">
                   Choose a scenario and press <strong className="font-medium text-fg">Start</strong> or{" "}
-                  <strong className="font-medium text-fg">Play</strong> to open the stalls.
+                  <strong className="font-medium text-fg">Play</strong> to begin the negotiation.
                 </p>
               </div>
             ) : (
@@ -610,8 +606,8 @@ export function Demo() {
                         onClick={() => {
                           setSelectedStep(step.index);
                           if (step.checks?.length || step.kind === "approval_required") setTab("checks");
-                          else if (step.kind === "receipt" || step.kind === "payment_minted")
-                            setTab("receipt");
+                          else if (step.kind === "deal-record")
+                            setTab("deal");
                           else setTab("payload");
                         }}
                         className={[
@@ -641,7 +637,7 @@ export function Demo() {
                               )}
                               {isWinner && (
                                 <span className="status-winner rounded-[3px] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase">
-                                  paid winner
+                                  selected
                                 </span>
                               )}
                             </div>
@@ -672,7 +668,7 @@ export function Demo() {
                 Awaiting your approval
               </span>
               <p className="mt-0.5 font-medium">
-                Approve payment to {approvalMerchant} for{" "}
+                Approve deal with {approvalMerchant} for{" "}
                 <span className="font-mono tabular text-brass-bright">
                   {formatMoney(approvalTerms.unitPriceCents)}
                 </span>
@@ -703,7 +699,7 @@ export function Demo() {
               [
                 ["payload", "Payload JSON"],
                 ["checks", "Policy Checks"],
-                ["receipt", "Receipt & Token"],
+                ["deal", "Deal Record"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -797,58 +793,31 @@ export function Demo() {
               </div>
             )}
 
-            {tab === "receipt" && (
+            {tab === "deal" && (
               <div className="space-y-3">
-                {negotiation?.payment ? (
-                  <div className="surface-raised rounded-[5px] p-3">
-                    <div className="font-mono text-[10px] uppercase tracking-wide text-fg4">
-                      Scoped token
-                    </div>
-                    <div className="mt-1 break-all font-mono text-[13px] font-medium text-brass-bright">
-                      {negotiation.payment.token}
-                    </div>
-                    <div className="mt-2 grid grid-cols-2 gap-2 text-[12px]">
-                      <div>
-                        <div className="text-fg4">Amount</div>
-                        <div className="font-mono tabular text-fg">
-                          {formatMoney(negotiation.payment.amountCents)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-fg4">Status</div>
-                        <div className="font-mono text-moss-bright">{negotiation.payment.status}</div>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-[13px] text-fg4">
-                    {awaitingApproval
-                      ? "Token mints after you Approve."
-                      : "Token appears after payment authorization."}
-                  </p>
-                )}
-
-                {negotiation?.receipt ? (
+                {negotiation?.deal ? (
                   <div className="parchment parchment-edge rounded-[4px] px-3 pb-4 pt-3">
-                    <div className="mb-2 flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#7c6f64]">
-                          Verifiable receipt
-                        </div>
-                        <div className="font-display text-[13px] font-semibold text-ink-dark">
-                          Deal seal
-                        </div>
+                    <div className="mb-3">
+                      <div className="font-display text-[15px] font-semibold text-ink-dark">
+                        Agreed terms
                       </div>
-                      {(verifyResult?.valid || negotiation.status === "completed") && (
-                        <span className="seal">Verified</span>
-                      )}
+                      <div className="mt-1 text-[13px] text-ink-dark">
+                        {negotiation.deal.terms.title || negotiation.deal.terms.sku} ·{" "}
+                        {formatMoney(negotiation.deal.terms.unitPriceCents)}
+                      </div>
                     </div>
-                    <div className="break-all font-mono text-[11px] leading-relaxed text-ink-dark">
-                      {negotiation.receipt.receiptHash}
+                    <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#665c54]">
+                      Deal record hash
                     </div>
-                    <div className="mt-2 font-mono text-[11px] text-[#665c54]">
-                      Deal {shortHash(negotiation.receipt.dealHash)}
+                    <div className="mt-1 break-all font-mono text-[11px] leading-relaxed text-ink-dark">
+                      {negotiation.deal.recordHash}
                     </div>
+                    <details className="mt-3 text-[11px] text-ink-dark">
+                      <summary className="cursor-pointer">View deal record JSON</summary>
+                      <pre className="mt-2 whitespace-pre-wrap break-all font-mono">
+                        {JSON.stringify(negotiation.deal, null, 2)}
+                      </pre>
+                    </details>
                     <button
                       type="button"
                       disabled={busy}
@@ -856,14 +825,14 @@ export function Demo() {
                       className="btn btn-moss mt-3"
                     >
                       <ShieldCheck className="h-3.5 w-3.5" />
-                      Verify SHA-256 Hash
+                      Verify deal record
                     </button>
                     {verifyResult && (
                       <div
                         className={[
                           "mt-2 rounded-[4px] px-2.5 py-2 font-mono text-[11px]",
                           verifyResult.valid
-                            ? "bg-[#98971a]/20 text-[#79740e]"
+                            ? "bg-[#98971a]/20 text-[#4f4d08]"
                             : "bg-[#cc241d]/15 text-[#9d0006]",
                         ].join(" ")}
                       >
@@ -873,7 +842,13 @@ export function Demo() {
                       </div>
                     )}
                   </div>
-                ) : null}
+                ) : (
+                  <p className="text-[13px] text-fg4">
+                    {awaitingApproval
+                      ? "The deal record will be created after you approve the deal."
+                      : "The deal record appears when the negotiation is completed."}
+                  </p>
+                )}
               </div>
             )}
           </div>

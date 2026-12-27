@@ -5,28 +5,28 @@ import { ArrowRight, Check, Copy } from "lucide-react";
 const lifecycle = [
   {
     label: "Mandate",
-    body: "Set hard and soft bounds: SKU, max price, auto-approve cap, warranty, shipping, expiry, allowed agent.",
+    body: "Specify the product, maximum price, warranty, shipping requirements, and when approval is needed.",
     artifact: "maxUnitPriceCents: 8500",
   },
   {
-    label: "Negotiate",
-    body: "Buyer agent haggling across bazaar stalls — offer, counteroffer, accept — with registered merchants.",
+    label: "Discovery",
+    body: "Find merchants that sell the requested product through the merchant directory.",
+    artifact: "GET /v1/merchants",
+  },
+  {
+    label: "Negotiation",
+    body: "The buyer exchanges structured offers and counteroffers with each merchant.",
     artifact: 'kind: "counteroffer"',
   },
   {
-    label: "Policy check",
-    body: "Auto-approve under the soft cap; pause for human consent between soft and hard; reject with structured codes.",
-    artifact: "APPROVAL_REQUIRED",
+    label: "Selection",
+    body: "The buyer selects the best offer that satisfies the mandate, requesting approval if required.",
+    artifact: 'kind: "accept"',
   },
   {
-    label: "Scoped token",
-    body: "Mint a single-use, merchant-locked, amount-capped payment token bound to the deal hash.",
-    artifact: "ap_tok_…",
-  },
-  {
-    label: "Receipt",
-    body: "Seal a deterministic RFC 8785 + SHA-256 parchment receipt either party can independently recompute.",
-    artifact: "receiptHash: sha256",
+    label: "Deal record",
+    body: "The agreed terms, participants, and negotiation transcript are recorded with a SHA-256 hash.",
+    artifact: "recordHash: SHA-256",
   },
 ];
 
@@ -37,19 +37,16 @@ const requestSnippet = `{
     "maxUnitPriceCents": 8500,
     "autoApproveMaxCents": 8000,
     "minWarrantyMonths": 12
-  }
+  },
+  "autoRun": true
 }`;
 
 const responseSnippet = `{
   "status": "completed",
-  "payment": {
-    "token": "ap_tok_9f2c…",
-    "amountCents": 7400,
-    "singleUse": true
-  },
-  "receipt": {
-    "receiptHash": "87ed26be…",
-    "dealHash": "a1c3…"
+  "winnerMerchantId": "merchant-budget",
+  "deal": {
+    "schema": "urn:agent-bazaar:negotiation:v1:deal-record",
+    "recordHash": "87ed26be…"
   }
 }`;
 
@@ -57,7 +54,7 @@ export function Overview() {
   const [copied, setCopied] = useState(false);
 
   const copyInstall = async () => {
-    await navigator.clipboard.writeText("go run ./cmd/agentpay serve");
+    await navigator.clipboard.writeText("go run ./cmd/agent-bazaar serve");
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1600);
   };
@@ -67,30 +64,28 @@ export function Overview() {
       <section className="mx-auto max-w-6xl px-4 pb-12 pt-10 sm:px-6 sm:pb-14 sm:pt-14">
         <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(300px,0.9fr)] lg:gap-10">
           <div>
-            <span className="plaque mb-4">Lantern-lit bazaar</span>
+            <span className="plaque mb-4">Open-source agent negotiation</span>
             <h1 className="font-display max-w-2xl text-[2rem] font-semibold leading-[1.15] text-fg sm:text-[2.65rem]">
-              Let AI agents negotiate and pay on your behalf — strictly within limits you set, with a
-              verifiable receipt.
+              Buyer and merchant agents negotiate prices and terms.
             </h1>
             <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-fg3 sm:text-[16px]">
-              Mandates bound authority. Your buyer agent haggles across merchant stalls. Policy
-              checks decide auto-pay, human approval, or a hard reject. Then Agent Pay mints a scoped
-              token and stamps a parchment receipt.
+              Agent Bazaar lets a buyer agent discover merchants, exchange offers within
+              limits you define, and record the agreed deal.
             </p>
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
               <Link to="/demo" className="btn btn-brass no-underline">
-                Enter the Live Demo
+                Try the demo
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link to="/docs/quickstart" className="btn btn-timber no-underline">
-                5-minute Quickstart
+                Quickstart
               </Link>
             </div>
 
             <div className="tray mt-8 inline-flex max-w-full items-center gap-2 overflow-x-auto rounded-[5px] px-3 py-2 font-mono text-[12px] text-fg2">
               <span className="text-fg4">$</span>
-              <span className="whitespace-nowrap text-brass-bright">go run ./cmd/agentpay serve</span>
+              <span className="whitespace-nowrap text-brass-bright">go run ./cmd/agent-bazaar serve</span>
               <button
                 type="button"
                 onClick={() => void copyInstall()}
@@ -102,38 +97,37 @@ export function Overview() {
             </div>
           </div>
 
-          {/* Parchment mandate → receipt artifact */}
+          {/* Example negotiation */}
           <aside className="parchment parchment-edge rounded-[4px] px-4 pb-5 pt-4">
             <div className="mb-3 flex items-start justify-between gap-3">
               <div>
                 <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7c6f64]">
-                  Merchant ledger slip
+                  Example negotiation
                 </p>
                 <p className="font-display mt-0.5 text-[15px] font-semibold text-ink-dark">
-                  Mandate → Deal → Token → Receipt
+                  Mandate → Negotiation → Deal
                 </p>
               </div>
-              <span className="seal">Verified</span>
+              <span className="seal">Agreed</span>
             </div>
             <ol className="space-y-3 border-t border-dashed border-[#d5c4a1] pt-3">
               {[
                 { n: "01", label: "Mandate", primary: "WH-1000XM5", secondary: "max $85.00 · auto ≤ $80.00" },
                 {
                   n: "02",
-                  label: "Winning stall",
-                  primary: "Budget Warehouse",
+                  label: "Selected merchant",
+                  primary: "Budget Electronics",
                   secondary: "$74.00 · 12 mo · 5d ship",
                 },
                 {
                   n: "03",
-                  label: "Scoped token",
-                  primary: "ap_tok_9f2c1a…",
-                  secondary: "single-use · merchant-locked",
-                  mono: true,
+                  label: "Agreement",
+                  primary: "Offer accepted",
+                  secondary: "buyer and merchant agreed on terms",
                 },
                 {
                   n: "04",
-                  label: "Receipt hash",
+                  label: "Deal record hash",
                   primary: "87ed26bee26b…",
                   secondary: "SHA-256 recomputed · match",
                   mono: true,
@@ -167,12 +161,12 @@ export function Overview() {
           <div className="border-b border-bg2 px-4 py-12 sm:px-6 lg:border-b-0 lg:border-r">
             <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-brass">Request</p>
             <h2 className="font-display mt-3 text-[1.55rem] font-semibold text-fg">
-              One POST opens the bazaar
+              Start a negotiation
             </h2>
             <p className="mt-3 max-w-md text-[14px] leading-relaxed text-fg3">
-              Create a negotiation from a scenario or your own mandate. The engine runs merchant
-              stalls, policy checks, and optional human consent — then returns a scoped token and
-              stamped receipt.
+              Create a negotiation from a sample scenario or your own mandate. The server
+              negotiates with the merchants, checks the buyer's limits, and returns the
+              resulting deal record.
             </p>
             <Link
               to="/docs/quickstart"
@@ -183,7 +177,7 @@ export function Overview() {
           </div>
           <div className="tray px-4 py-8 font-mono text-[12px] leading-relaxed text-fg2 sm:px-6">
             <div className="mb-4 flex items-center gap-3 text-[11px] uppercase tracking-[0.1em] text-brass">
-              <span>Query</span>
+              <span>Request</span>
               <span className="text-bg3">·</span>
               <span>POST /v1/negotiations</span>
             </div>
@@ -198,10 +192,10 @@ export function Overview() {
       <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
         <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-brass">Lifecycle</p>
         <h2 className="font-display mt-2 text-[1.7rem] font-semibold text-fg">
-          Five steps from mandate to parchment
+          From discovery to agreement
         </h2>
         <p className="mt-2 max-w-2xl text-[15px] text-fg3">
-          Each step produces a real product artifact — not a metaphor.
+          Structured messages define each step of the negotiation.
         </p>
 
         <ol className="mt-10 divide-y divide-bg2 border-y border-bg2">
@@ -227,10 +221,10 @@ export function Overview() {
         <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-12 sm:flex-row sm:items-end sm:justify-between sm:px-6">
           <div>
             <h2 className="font-display text-[1.45rem] font-semibold text-fg">
-              Walk the stalls against the Go engine
+              Run an interactive negotiation
             </h2>
             <p className="mt-2 max-w-xl text-[14px] text-fg3">
-              The Live Demo workbench calls the same API as the CLI — one engine, zero drift.
+              Explore different scenarios and step through each offer using the same engine as the command-line demo.
             </p>
           </div>
           <Link to="/demo" className="btn btn-moss no-underline">

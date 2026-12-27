@@ -61,37 +61,18 @@ export type Step = {
   payload?: Record<string, unknown>;
 };
 
-export type PaymentAuthorization = {
-  token: string;
-  dealHash: string;
-  amountCents: number;
-  currency: string;
-  merchantAgentId: string;
-  buyerAgentId: string;
-  sku: string;
-  singleUse: boolean;
-  status: string;
-  createdAt: string;
-  expiresAt: string;
-  idempotencyKey?: string;
-};
-
-export type Receipt = {
+export type DealRecord = {
   schema: string;
-  negotiationId: string;
   sessionId: string;
   contextId: string;
   acceptedActId: string;
   terms: GoodsTerms;
   parties: {
-    buyer: { agentId: string; role?: string };
-    merchant: { agentId: string; role?: string };
+    buyer: { agentId: string; endpoint?: string };
+    merchant: { agentId: string; endpoint?: string };
   };
   transcriptHash: string;
-  dealHash: string;
-  paymentAuthorization?: PaymentAuthorization;
-  ledgerEntry?: Record<string, unknown>;
-  receiptHash: string;
+  recordHash: string;
 };
 
 export type Negotiation = {
@@ -107,10 +88,7 @@ export type Negotiation = {
   cursor: number;
   winnerMerchantId?: string;
   winnerTerms?: GoodsTerms;
-  payment?: PaymentAuthorization;
-  ledger?: Record<string, unknown>;
-  receipt?: Receipt;
-  webhook?: Record<string, unknown>;
+  deal?: DealRecord;
   error?: APIError;
   plainEnglish?: string;
 };

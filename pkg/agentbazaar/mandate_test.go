@@ -1,4 +1,4 @@
-package agentpay
+package agentbazaar
 
 import (
 	"testing"
@@ -8,14 +8,14 @@ import (
 func TestMandateAllowsAndBlocks(t *testing.T) {
 	maxShip := 5
 	m := Mandate{
-		SKU:                "WH-1000XM5",
-		MaxUnitPriceCents:  8000,
+		SKU:                 "WH-1000XM5",
+		MaxUnitPriceCents:   8000,
 		AutoApproveMaxCents: 7500,
-		Currency:           "USD",
-		Quantity:           1,
-		MinWarrantyMonths:  12,
-		MaxShippingDays:    &maxShip,
-		AllowedAgentID:     "buyer-1",
+		Currency:            "USD",
+		Quantity:            1,
+		MinWarrantyMonths:   12,
+		MaxShippingDays:     &maxShip,
+		AllowedAgentID:      "buyer-1",
 	}
 	w, s := 24, 3
 	terms := GoodsTerms{

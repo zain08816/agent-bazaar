@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/zain08816/agent-bazaar/internal/engine"
-	"github.com/zain08816/agent-bazaar/pkg/agentpay"
+	"github.com/zain08816/agent-bazaar/pkg/agentbazaar"
 )
 
 func TestHealthAndScenarios(t *testing.T) {
@@ -50,8 +50,8 @@ func TestNegotiationFlowHTTP(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &n); err != nil {
 		t.Fatal(err)
 	}
-	if n.Status != engine.StatusCompleted || n.Receipt == nil {
-		t.Fatalf("status %s receipt=%v", n.Status, n.Receipt)
+	if n.Status != engine.StatusCompleted || n.Deal == nil {
+		t.Fatalf("status %s deal=%v", n.Status, n.Deal)
 	}
 
 	rr = httptest.NewRecorder()
@@ -60,9 +60,9 @@ func TestNegotiationFlowHTTP(t *testing.T) {
 		t.Fatalf("get %d", rr.Code)
 	}
 
-	verifyBody, _ := json.Marshal(map[string]any{"receipt": n.Receipt})
+	verifyBody, _ := json.Marshal(map[string]any{"deal": n.Deal})
 	rr = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/v1/receipts/verify", bytes.NewReader(verifyBody))
+	req = httptest.NewRequest(http.MethodPost, "/v1/deals/verify", bytes.NewReader(verifyBody))
 	req.Header.Set("Content-Type", "application/json")
 	mux.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
@@ -96,7 +96,7 @@ func TestApprovalHTTP(t *testing.T) {
 		t.Fatalf("approve %d %s", rr.Code, rr.Body.String())
 	}
 	_ = json.Unmarshal(rr.Body.Bytes(), &n)
-	if n.Status != engine.StatusCompleted || n.Payment == nil {
+	if n.Status != engine.StatusCompleted || n.Deal == nil {
 		t.Fatalf("status %s", n.Status)
 	}
 }
@@ -137,7 +137,7 @@ func TestUnknownNegotiation(t *testing.T) {
 	var body map[string]any
 	_ = json.Unmarshal(rr.Body.Bytes(), &body)
 	errObj, _ := body["error"].(map[string]any)
-	if errObj["code"] != agentpay.ErrNotFound {
+	if errObj["code"] != agentbazaar.ErrNotFound {
 		t.Fatalf("error %v", body)
 	}
 }

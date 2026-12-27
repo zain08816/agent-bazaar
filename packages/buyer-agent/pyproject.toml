@@ -11,7 +11,12 @@ requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 dependencies = [
   "agent-bazaar-protocol",
+  "agent-bazaar-merchant",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agent_bazaar_buyer"]
+
+[tool.uv.sources]
+agent-bazaar-protocol = { path = "../protocol" }
+agent-bazaar-merchant = { path = "../merchant-agent" }

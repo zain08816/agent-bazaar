@@ -1,4 +1,4 @@
-package agentpay
+package agentbazaar
 
 import (
 	"crypto/sha256"
@@ -12,7 +12,7 @@ func SHA256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// HashCanonical hashes the RFC 8785 canonical JSON of v.
+// HashCanonical hashes the canonical JSON of v.
 func HashCanonical(v any) (string, error) {
 	b, err := CanonicalJSON(v)
 	if err != nil {
@@ -33,11 +33,11 @@ func MustHashCanonical(v any) string {
 // ActFingerprint is the deterministic fingerprint of an act for transcript hashing.
 func ActFingerprint(act Act) map[string]any {
 	body := map[string]any{
-		"actId":    act.ActID,
-		"kind":     string(act.Kind),
-		"sequence": act.Sequence,
-		"round":    act.Round,
-		"sender":   string(act.Sender),
+		"actId":     act.ActID,
+		"kind":      string(act.Kind),
+		"sequence":  act.Sequence,
+		"round":     act.Round,
+		"sender":    string(act.Sender),
 		"inReplyTo": nil,
 	}
 	if act.InReplyTo != nil {

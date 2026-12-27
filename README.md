@@ -1,80 +1,85 @@
-# Agent Pay
+# Agent Bazaar
 
-**Let AI agents negotiate and pay on your behalf — strictly within limits you set, with a verifiable receipt.**
+Agent Bazaar is an open-source toolkit for negotiating prices and terms between buyer and merchant agents. It includes a negotiation protocol, rule-based agents, a merchant directory, and command-line and web demos.
 
-Agent Pay (this repo: `agent-bazaar`) is a sandbox for agentic commerce: mandates bound authority, structured negotiation finds a deal, policy checks decide auto-pay vs human approval vs reject, then the engine mints a scoped payment token (`ap_tok_…`) and seals a SHA-256 receipt either party can verify.
+A buyer agent receives a mandate specifying a product, a maximum price, and required terms such as a minimum warranty. It negotiates with several merchants, each with its own pricing policy, and selects the lowest-priced offer that satisfies the mandate. If the selected price exceeds the buyer's automatic approval threshold, the negotiation pauses for human approval. A successful negotiation ends with a deal record containing the agreed terms and a SHA-256 hash.
 
-> Simulated payments only — no real money or card networks.
+> Agent Bazaar is experimental software. The protocol and APIs may change before a stable release.
 
-## Quick start (2 commands)
+## Quick start
 
-```bash
-# Terminal 1 — Go API (:8080)
-go run ./cmd/agentpay serve
-
-# Terminal 2 — Web app (proxies /v1 → :8080)
-cd apps/web && npm install && npm run dev
-```
-
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173) → **Live Demo**.
-
-Or run the full flow in the terminal:
+The command-line demo and server require Go 1.22 or later. The Go module uses only the standard library.
 
 ```bash
-go run ./cmd/agentpay demo --scenario within-mandate
-go run ./cmd/agentpay demo --scenario needs-approval --approve --json
+git clone https://github.com/zain08816/agent-bazaar.git
+cd agent-bazaar
+go run ./cmd/agent-bazaar demo
 ```
+
+This runs a negotiation with three sample merchants for a pair of headphones. To try human approval:
+
+```bash
+go run ./cmd/agent-bazaar demo --scenario needs-approval
+go run ./cmd/agent-bazaar demo --scenario needs-approval --approve
+```
+
+To run the web demo, start the server:
+
+```bash
+go run ./cmd/agent-bazaar serve
+```
+
+In another terminal, with Node.js 22.12 or later:
+
+```bash
+cd apps/web
+npm ci
+npm run dev
+```
+
+Open http://localhost:5173. See the [quickstart guide](docs/quickstart.md) for more options.
 
 ## How it works
 
-1. **Mandate** — hard/soft bounds (SKU, max price, auto-approve cap, warranty, shipping, expiry, allowed agent).
-2. **Negotiate** — structured acts (`offer`, `counteroffer`, `accept`, `reject`) with merchant agents.
-3. **Policy & consent** — auto-approve, pause on `APPROVAL_REQUIRED`, or reject with `MANDATE_EXCEEDED` / `MANDATE_EXPIRED` / `AGENT_UNREGISTERED`.
-4. **Scoped token** — single-use, merchant-locked, amount-capped `ap_tok_…` bound to the deal hash.
-5. **Receipt** — RFC 8785-style canonical JSON + SHA-256; `POST /v1/receipts/verify` recomputes it.
+1. The buyer receives a mandate defining the acceptable product, price, and terms.
+2. The buyer negotiates separately with each merchant using structured offers and counteroffers.
+3. The buyer selects the eligible offer with the lowest unit price, breaking ties by longer warranty and then faster shipping.
+4. After any required approval, the engine creates a deal record for the selected offer.
 
-## Project layout
+The original design uses the [Agent2Agent (A2A) protocol](https://a2a-protocol.org/) with a negotiation extension. The current implementations run negotiations in process and expose their own HTTP APIs. A2A transport is on the [roadmap](docs/roadmap.md).
 
-| Path | Role |
+## Repository layout
+
+| Directory | Description |
 | --- | --- |
-| `cmd/agentpay` | CLI: `serve`, `demo` |
-| `pkg/agentpay` | Reusable Go types, canonical JSON, hashing, `VerifyReceipt` |
-| `internal/engine` | Deterministic negotiation + payment engine + scenarios |
-| `internal/merchants` | Premium Direct, Budget Warehouse, Extended Care |
-| `internal/api` | REST JSON API (`/v1/...`) |
-| `apps/web` | Vite + React interactive demo + docs |
-| `schemas/` | JSON Schemas for negotiation acts (aligned with Go structs) |
-| `packages/` | **Archived** Python Phase-0/v1 prototype — not the primary backend |
+| [`cmd/agent-bazaar`](cmd/agent-bazaar) | Go command-line demo and HTTP server |
+| [`pkg/agentbazaar`](pkg/agentbazaar) | Go negotiation protocol, mandates, merchant policies, and deal records |
+| [`internal/engine`](internal/engine) | Multi-merchant negotiation engine and demo scenarios |
+| [`internal/merchants`](internal/merchants) | Sample merchant agents and pricing strategies |
+| [`internal/api`](internal/api) | HTTP API used by the web app |
+| [`apps/web`](apps/web) | Project website, documentation, and interactive demo |
+| [`packages`](packages) | Original Python implementation of the protocol, agents, and directory |
+| [`apps/demo`](apps/demo) | Python command-line demo |
+| [`schemas/negotiation/v1`](schemas/negotiation/v1) | JSON Schema definitions for goods terms, deal records, and Python negotiation messages |
 
-## API (local)
+## Documentation
 
-```
-GET  /v1/health
-GET  /v1/scenarios
-GET  /v1/merchants
-POST /v1/negotiations
-GET  /v1/negotiations/{id}
-POST /v1/negotiations/{id}/step
-POST /v1/negotiations/{id}/run
-POST /v1/negotiations/{id}/approve
-POST /v1/negotiations/{id}/decline
-POST /v1/receipts/verify
-```
+- [Quickstart](docs/quickstart.md)
+- [Architecture](docs/architecture.md)
+- [Negotiation protocol](docs/protocol.md)
+- [HTTP API](docs/http-api.md)
+- [Python implementation](docs/python/README.md)
+- [Roadmap](docs/roadmap.md)
 
-## Verify
+## Development
 
 ```bash
 go test ./...
 go vet ./...
-go build ./cmd/agentpay
-cd apps/web && npm run build && npx tsc --noEmit
 ```
 
-## Docs
-
-- In-app: [/docs](http://127.0.0.1:5173/docs) (Getting Started · Core Concepts · Guides · API Reference)
-- Markdown mirrors: [`docs/`](./docs/)
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing instructions.
 
 ## License
 
-Apache-2.0
+Agent Bazaar is licensed under the [Apache License 2.0](LICENSE).

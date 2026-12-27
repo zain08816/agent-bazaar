@@ -1,7 +1,12 @@
-# Archived Python prototype
+# Python packages
 
-These packages (`protocol`, `buyer-agent`, `merchant-agent`, `directory`) and `apps/demo/` are the original Python Phase-0 / v1 negotiation prototype.
+These packages contain the original Python implementation of Agent Bazaar.
 
-**The primary backend is now Go** (`cmd/agentpay`, `pkg/agentpay`, `internal/...`).
+| Package | Description |
+| --- | --- |
+| [`protocol`](protocol) | Negotiation state machine, mandates, policies, and deal records |
+| [`buyer-agent`](buyer-agent) | Buyer agent that negotiates with merchants and selects a deal |
+| [`merchant-agent`](merchant-agent) | Merchant agent, pricing strategies, and HTTP service |
+| [`directory`](directory) | Merchant directory and search service |
 
-Keep these packages for reference and schema history. Do not extend them for new Agent Pay features — implement in Go so the Live Demo and CLI share one engine.
+See the [Python guide](../docs/python/README.md) for installation and usage.

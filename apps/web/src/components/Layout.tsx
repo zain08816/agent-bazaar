@@ -17,13 +17,10 @@ export function Layout() {
           <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-2.5 sm:px-6 md:flex-row md:items-center md:justify-between md:gap-4">
             <NavLink to="/" className="flex shrink-0 items-center gap-2.5 text-fg no-underline">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] border border-[#b57614] bg-gradient-to-b from-brass-bright to-brass text-[12px] font-bold tracking-wide text-bg0h shadow-[inset_0_1px_0_rgba(255,255,220,0.4),0_2px_4px_rgba(0,0,0,0.4)]">
-                AP
+                AB
               </span>
               <span className="font-display whitespace-nowrap text-[17px] font-semibold tracking-tight text-fg">
-                Agent Pay
-              </span>
-              <span className="hidden font-mono text-[10px] uppercase tracking-[0.14em] text-fg4 sm:inline">
-                Bazaar
+                Agent Bazaar
               </span>
             </NavLink>
             <nav className="flex items-center gap-1 overflow-x-auto pb-0.5 md:justify-end">
@@ -52,8 +49,12 @@ export function Layout() {
       <Outlet />
       <footer className="mt-8 border-t border-bg2 bg-bg0">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-8 text-[13px] text-fg4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p>Simulated payments only — no real money or card networks.</p>
-          <p className="font-mono text-[12px] text-fg3">Apache-2.0 · the bazaar is open</p>
+          <p>Agent Bazaar — negotiation between buyer and merchant agents.</p>
+          <p className="font-mono text-[12px] text-fg3">
+            <a href="https://github.com/zain08816/agent-bazaar">GitHub</a>
+            {" · "}
+            <a href="https://github.com/zain08816/agent-bazaar/blob/main/LICENSE">Apache-2.0</a>
+          </p>
         </div>
       </footer>
     </div>

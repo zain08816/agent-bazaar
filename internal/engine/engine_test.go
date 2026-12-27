@@ -4,10 +4,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zain08816/agent-bazaar/pkg/agentpay"
+	"github.com/zain08816/agent-bazaar/pkg/agentbazaar"
 )
 
-func TestWithinMandateAutoPay(t *testing.T) {
+func TestWithinMandateCompletesDeal(t *testing.T) {
 	e := New()
 	n, err := e.Demo(ScenarioWithinMandate, true)
 	if err != nil {
@@ -16,15 +16,12 @@ func TestWithinMandateAutoPay(t *testing.T) {
 	if n.Status != StatusCompleted {
 		t.Fatalf("status %s error=%v", n.Status, n.Error)
 	}
-	if n.Payment == nil || n.Receipt == nil {
-		t.Fatal("expected payment and receipt")
+	if n.Deal == nil {
+		t.Fatal("expected deal record")
 	}
-	if n.Payment.Token[:7] != "ap_tok_" {
-		t.Fatalf("token %s", n.Payment.Token)
-	}
-	ok, _, err := agentpay.VerifyReceipt(n.Receipt)
+	ok, _, err := agentbazaar.VerifyDealRecord(n.Deal)
 	if err != nil || !ok {
-		t.Fatalf("receipt verify failed: %v ok=%v", err, ok)
+		t.Fatalf("deal verification failed: %v ok=%v", err, ok)
 	}
 }
 
@@ -41,8 +38,8 @@ func TestNeedsApprovalThenApprove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n2.Status != StatusCompleted || n2.Payment == nil {
-		t.Fatalf("status %s payment=%v", n2.Status, n2.Payment)
+	if n2.Status != StatusCompleted || n2.Deal == nil {
+		t.Fatalf("status %s deal=%v", n2.Status, n2.Deal)
 	}
 }
 
@@ -59,8 +56,8 @@ func TestNeedsApprovalDecline(t *testing.T) {
 	if n2.Status != StatusDeclined {
 		t.Fatalf("status %s", n2.Status)
 	}
-	if n2.Payment != nil {
-		t.Fatal("should not mint payment on decline")
+	if n2.Deal != nil {
+		t.Fatal("declined negotiation should not create a deal record")
 	}
 }
 
@@ -73,7 +70,7 @@ func TestHardCapExceeded(t *testing.T) {
 	if n.Status != StatusRejected {
 		t.Fatalf("status %s", n.Status)
 	}
-	if n.Error == nil || n.Error.Code != agentpay.ErrMandateExceeded {
+	if n.Error == nil || n.Error.Code != agentbazaar.ErrMandateExceeded {
 		t.Fatalf("error %v", n.Error)
 	}
 }
@@ -84,7 +81,7 @@ func TestExpiredMandate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n.Status != StatusRejected || n.Error == nil || n.Error.Code != agentpay.ErrMandateExpired {
+	if n.Status != StatusRejected || n.Error == nil || n.Error.Code != agentbazaar.ErrMandateExpired {
 		t.Fatalf("status %s error %v", n.Status, n.Error)
 	}
 }
@@ -95,7 +92,7 @@ func TestUnknownAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n.Status != StatusRejected || n.Error == nil || n.Error.Code != agentpay.ErrAgentUnregistered {
+	if n.Status != StatusRejected || n.Error == nil || n.Error.Code != agentbazaar.ErrAgentUnregistered {
 		t.Fatalf("status %s error %v", n.Status, n.Error)
 	}
 }
@@ -112,8 +109,8 @@ func TestStepByStep(t *testing.T) {
 	if n.Status != StatusRunning {
 		t.Fatalf("fresh negotiation should be running, got %s", n.Status)
 	}
-	if n.Payment != nil || n.Receipt != nil {
-		t.Fatal("payment/receipt must stay redacted until revealed")
+	if n.Deal != nil {
+		t.Fatal("deal record must remain hidden until revealed")
 	}
 	prev := len(n.Steps)
 	for i := 0; i < 80; i++ {
@@ -135,12 +132,12 @@ func TestStepByStep(t *testing.T) {
 	if n.Status != StatusCompleted {
 		t.Fatalf("did not complete: %s after %d steps", n.Status, len(n.Steps))
 	}
-	if n.Payment == nil || n.Receipt == nil {
-		t.Fatal("expected payment and receipt after completion")
+	if n.Deal == nil {
+		t.Fatal("expected deal record after completion")
 	}
 }
 
-func TestRunToPauseRevealsFullAutoPay(t *testing.T) {
+func TestRunToPauseCompletesDeal(t *testing.T) {
 	e := New()
 	n, err := e.Create(CreateRequest{ScenarioID: ScenarioWithinMandate})
 	if err != nil {
@@ -156,8 +153,8 @@ func TestRunToPauseRevealsFullAutoPay(t *testing.T) {
 	if len(n.Steps) < 5 {
 		t.Fatalf("expected full timeline, got %d steps", len(n.Steps))
 	}
-	if n.Payment == nil {
-		t.Fatal("expected payment after run")
+	if n.Deal == nil {
+		t.Fatal("expected deal record after run")
 	}
 }
 
@@ -185,11 +182,11 @@ func TestIdempotency(t *testing.T) {
 	_, err = e.Create(CreateRequest{
 		ScenarioID:     ScenarioWithinMandate,
 		IdempotencyKey: "key-1",
-		Mandate: &agentpay.Mandate{
+		Mandate: &agentbazaar.Mandate{
 			MaxUnitPriceCents: 1, // conflict
 		},
 	})
-	if err == nil || err.(*agentpay.APIError).Code != agentpay.ErrIdempotencyConflict {
+	if err == nil || err.(*agentbazaar.APIError).Code != agentbazaar.ErrIdempotencyConflict {
 		t.Fatalf("expected IDEMPOTENCY_CONFLICT, got %v", err)
 	}
 }
