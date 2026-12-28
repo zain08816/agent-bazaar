@@ -9,15 +9,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zain08816/agent-bazaar/internal/auth"
 	"github.com/zain08816/agent-bazaar/internal/engine"
-	"github.com/zain08816/agent-bazaar/internal/merchants"
+	"github.com/zain08816/agent-bazaar/internal/market"
 	"github.com/zain08816/agent-bazaar/pkg/agentbazaar"
 )
 
 // Server wires HTTP routes to the negotiation engine.
 type Server struct {
-	Engine *engine.Engine
-	Static http.Handler // optional SPA / dist
+	Engine         *engine.Engine
+	Static         http.Handler // optional SPA / dist
+	Auth           *auth.Manager
+	CatalogSources map[string]market.CatalogSource
 }
 
 // NewMux returns an http.Handler with /v1 routes and optional static SPA.
@@ -33,6 +36,7 @@ func (s *Server) NewMux() http.Handler {
 	mux.HandleFunc("POST /v1/negotiations/{id}/approve", s.handleApprove)
 	mux.HandleFunc("POST /v1/negotiations/{id}/decline", s.handleDecline)
 	mux.HandleFunc("POST /v1/deals/verify", s.handleVerifyDeal)
+	s.manageRoutes(mux)
 
 	if s.Static != nil {
 		mux.Handle("/", s.Static)
@@ -46,14 +50,40 @@ func (s *Server) NewMux() http.Handler {
 		})
 	}
 
-	return withCORS(mux)
+	return withCORS(s.Auth.Wrap(s.authorize(mux)))
+}
+
+// authorize restricts buyer and merchant keys to their own resources.
+func (s *Server) authorize(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := auth.From(r.Context())
+		if p.Role == "" || p.Admin() {
+			next.ServeHTTP(w, r)
+			return
+		}
+		path := r.URL.Path
+		if strings.HasPrefix(path, "/v1/negotiations/") {
+			id := strings.Split(strings.TrimPrefix(path, "/v1/negotiations/"), "/")[0]
+			n, err := s.Engine.Get(id)
+			if err != nil || !canAccess(p, n.BuyerAgentID) {
+				writeErr(w, http.StatusNotFound, &agentbazaar.APIError{Code: agentbazaar.ErrNotFound, Message: "Negotiation not found"})
+				return
+			}
+		}
+		if p.Role == "merchant" && (path == "/v1/negotiations" || path == "/v1/mandates" || path == "/v1/deals") {
+			auth.WriteError(w, http.StatusForbidden, "FORBIDDEN", "Merchant API key cannot access buyer resources")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"service": "agent-bazaar",
-		"time":    time.Now().UTC().Format(time.RFC3339),
+		"ok":           true,
+		"service":      "agent-bazaar",
+		"time":         time.Now().UTC().Format(time.RFC3339),
+		"authRequired": s.Auth.Enabled(),
 	})
 }
 
@@ -64,24 +94,13 @@ func (s *Server) handleScenarios(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMerchants(w http.ResponseWriter, r *http.Request) {
-	sku := r.URL.Query().Get("sku")
-	q := strings.ToLower(r.URL.Query().Get("q"))
-	result := []merchants.Persona{}
-	for _, m := range merchants.Default() {
-		if sku != "" && m.Policy.SKU != sku {
-			continue
-		}
-		if q != "" {
-			text := strings.ToLower(strings.Join([]string{
-				m.Name, m.Policy.SKU, m.Policy.Title, strings.Join(m.Policy.Tags, " "),
-			}, " "))
-			if !strings.Contains(text, q) {
-				continue
-			}
-		}
-		result = append(result, m)
+	list, err := s.Engine.Listings(r.Context(), r.URL.Query().Get("sku"))
+	result := market.Filter(list, r.URL.Query().Get("sku"), r.URL.Query().Get("q"))
+	body := map[string]any{"merchants": result}
+	if err != nil {
+		body["warning"] = "The external directory is unavailable"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"merchants": result})
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (s *Server) handleCreateNegotiation(w http.ResponseWriter, r *http.Request) {
@@ -89,6 +108,26 @@ func (s *Server) handleCreateNegotiation(w http.ResponseWriter, r *http.Request)
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: err.Error()})
 		return
+	}
+	p := auth.From(r.Context())
+	if !p.Admin() {
+		if p.Role != "buyer" {
+			auth.WriteError(w, http.StatusForbidden, "FORBIDDEN", "Buyer access is required")
+			return
+		}
+		if req.BuyerAgentID != "" && req.BuyerAgentID != p.AgentID {
+			auth.WriteError(w, http.StatusForbidden, "FORBIDDEN", "API key does not authorize this buyer")
+			return
+		}
+		req.BuyerAgentID = p.AgentID
+		if req.MandateID != "" {
+			for _, m := range s.Engine.Mandates() {
+				if m.ID == req.MandateID && !canAccess(p, m.BuyerAgentID) {
+					auth.WriteError(w, http.StatusForbidden, "FORBIDDEN", "API key does not authorize this mandate")
+					return
+				}
+			}
+		}
 	}
 	n, err := s.Engine.Create(req)
 	if err != nil {
@@ -149,7 +188,8 @@ func (s *Server) handleDecline(w http.ResponseWriter, r *http.Request) {
 }
 
 type verifyRequest struct {
-	Deal *agentbazaar.DealRecord `json:"deal"`
+	Deal              *agentbazaar.DealRecord `json:"deal"`
+	RequireSignatures bool                    `json:"requireSignatures,omitempty"`
 }
 
 func (s *Server) handleVerifyDeal(w http.ResponseWriter, r *http.Request) {
@@ -167,12 +207,35 @@ func (s *Server) handleVerifyDeal(w http.ResponseWriter, r *http.Request) {
 		writeEngineErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"valid":        ok,
-		"recordHash":   req.Deal.RecordHash,
-		"computedHash": computed,
-		"verifiedAt":   time.Now().UTC().Format(time.RFC3339),
-	})
+	sigErr := agentbazaar.VerifySignatures(req.Deal)
+	signed := sigErr == nil
+	if len(req.Deal.Signatures) > 0 || req.RequireSignatures {
+		ok = ok && signed
+	}
+	body := map[string]any{
+		"valid":           ok,
+		"signaturesValid": signed,
+		"recordHash":      req.Deal.RecordHash,
+		"computedHash":    computed,
+		"verifiedAt":      time.Now().UTC().Format(time.RFC3339),
+	}
+	if sigErr != nil && (len(req.Deal.Signatures) > 0 || req.RequireSignatures) {
+		body["signatureError"] = sigErr.Error()
+	}
+	if s.Engine != nil && signed {
+		// Compare signature keys with the identities known to this server.
+		list, _ := s.Engine.Listings(r.Context(), "")
+		for _, l := range list {
+			if l.AgentID == req.Deal.Parties.Merchant.AgentID {
+				if err := agentbazaar.VerifySignature(req.Deal, agentbazaar.PartyMerchant, l.PublicKey); err != nil {
+					body["valid"] = false
+					body["signaturesValid"] = false
+					body["signatureError"] = err.Error()
+				}
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 func decodeJSON(r *http.Request, dst any) error {
@@ -203,8 +266,10 @@ func writeEngineErr(w http.ResponseWriter, err error) {
 		switch apiErr.Code {
 		case agentbazaar.ErrNotFound:
 			status = http.StatusNotFound
-		case agentbazaar.ErrIdempotencyConflict:
+		case agentbazaar.ErrIdempotencyConflict, "CONFLICT":
 			status = http.StatusConflict
+		case "STORAGE_ERROR":
+			status = http.StatusInternalServerError
 		case agentbazaar.ErrMandateExceeded, agentbazaar.ErrMandateExpired, agentbazaar.ErrAgentUnregistered, agentbazaar.ErrDeclined:
 			status = http.StatusUnprocessableEntity
 		}
@@ -224,8 +289,8 @@ func withCORS(next http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 			}
 		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, Authorization, X-API-Key, A2A-Version, A2A-Extensions")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

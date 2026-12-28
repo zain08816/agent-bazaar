@@ -1,0 +1,43 @@
+{
+  "agentId": "merchant-budget",
+  "name": "Budget Electronics",
+  "style": "budget",
+  "concessionCents": 100,
+  "offerTtlSeconds": 3600,
+  "products": [
+    {
+      "sku": "WH-1000XM5",
+      "title": "Sony WH-1000XM5",
+      "listUnitPriceCents": 8499,
+      "floorUnitPriceCents": 7400,
+      "currency": "USD",
+      "defaultWarrantyMonths": 12,
+      "defaultShippingDays": 5,
+      "defaultReturnsDays": 30,
+      "maxWarrantyMonths": 36,
+      "minShippingDays": 1,
+      "category": "audio",
+      "stock": 30,
+      "tags": [
+        "audio"
+      ]
+    },
+    {
+      "sku": "BOOK-GO",
+      "title": "The Go Programming Language",
+      "listUnitPriceCents": 4200,
+      "floorUnitPriceCents": 3000,
+      "currency": "USD",
+      "defaultWarrantyMonths": 0,
+      "defaultShippingDays": 4,
+      "defaultReturnsDays": 30,
+      "maxWarrantyMonths": 36,
+      "minShippingDays": 1,
+      "category": "books",
+      "stock": 25,
+      "tags": [
+        "books"
+      ]
+    }
+  ]
+}

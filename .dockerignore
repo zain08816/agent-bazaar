@@ -1,0 +1,15 @@
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/node_modules
+apps/web/dist
+bin
+.env
+.env.*
+data
+**/*.db
+**/*.db-*
+**/*.log
+.DS_Store

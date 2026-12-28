@@ -1,0 +1,219 @@
+name: agent-bazaar
+
+x-service: &service
+  build: .
+  image: agent-bazaar:local
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  init:
+    build: .
+    image: agent-bazaar:local
+    command: ["init-secrets", "--dir", "/init"]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - buyer-secrets:/init/buyer
+      - directory-secrets:/init/directory
+      - merchant-premium-secrets:/init/merchant-premium
+      - merchant-budget-secrets:/init/merchant-budget
+      - merchant-warranty-secrets:/init/merchant-warranty
+
+  directory:
+    <<: *service
+    command:
+      - "directory"
+      - "--addr"
+      - "0.0.0.0:8090"
+    environment:
+      AGENT_BAZAAR_API_KEY_FILE: /run/agent-bazaar/admin
+      AGENT_BAZAAR_DB: /data/agent-bazaar.db
+      AGENT_BAZAAR_AGENT_KEYS: /run/agent-bazaar/agent-keys.json
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - directory-data:/data
+      - directory-secrets:/run/agent-bazaar:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/agent-bazaar", "healthcheck", "http://127.0.0.1:8090/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  merchant-premium:
+    <<: *service
+    command:
+      - "merchant"
+      - "--config"
+      - "/app/examples/merchant-premium.json"
+      - "--addr"
+      - "0.0.0.0:8001"
+      - "--public-url"
+      - "http://merchant-premium:8001"
+      - "--static"
+      - "/app/web"
+    environment:
+      AGENT_BAZAAR_API_KEY_FILE: /run/agent-bazaar/admin
+      AGENT_BAZAAR_DB: /data/agent-bazaar.db
+      AGENT_BAZAAR_AGENT_KEYS: /run/agent-bazaar/agent-keys.json
+      AGENT_BAZAAR_DIRECTORY: http://directory:8090
+      AGENT_BAZAAR_DIRECTORY_KEY_FILE: /run/agent-bazaar/directory-key
+      AGENT_BAZAAR_LLM_ENABLED: ${AGENT_BAZAAR_LLM_ENABLED:-false}
+      AGENT_BAZAAR_LLM_BASE_URL: ${AGENT_BAZAAR_LLM_BASE_URL:-}
+      AGENT_BAZAAR_LLM_MODEL: ${AGENT_BAZAAR_LLM_MODEL:-}
+      AGENT_BAZAAR_LLM_API_KEY: ${AGENT_BAZAAR_LLM_API_KEY:-}
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - merchant-premium-data:/data
+      - merchant-premium-secrets:/run/agent-bazaar:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      directory:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/agent-bazaar", "healthcheck", "http://127.0.0.1:8001/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  merchant-budget:
+    <<: *service
+    command:
+      - "merchant"
+      - "--config"
+      - "/app/examples/merchant-budget.json"
+      - "--addr"
+      - "0.0.0.0:8002"
+      - "--public-url"
+      - "http://merchant-budget:8002"
+      - "--static"
+      - "/app/web"
+    environment:
+      AGENT_BAZAAR_API_KEY_FILE: /run/agent-bazaar/admin
+      AGENT_BAZAAR_DB: /data/agent-bazaar.db
+      AGENT_BAZAAR_AGENT_KEYS: /run/agent-bazaar/agent-keys.json
+      AGENT_BAZAAR_DIRECTORY: http://directory:8090
+      AGENT_BAZAAR_DIRECTORY_KEY_FILE: /run/agent-bazaar/directory-key
+      AGENT_BAZAAR_LLM_ENABLED: ${AGENT_BAZAAR_LLM_ENABLED:-false}
+      AGENT_BAZAAR_LLM_BASE_URL: ${AGENT_BAZAAR_LLM_BASE_URL:-}
+      AGENT_BAZAAR_LLM_MODEL: ${AGENT_BAZAAR_LLM_MODEL:-}
+      AGENT_BAZAAR_LLM_API_KEY: ${AGENT_BAZAAR_LLM_API_KEY:-}
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - merchant-budget-data:/data
+      - merchant-budget-secrets:/run/agent-bazaar:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      directory:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/agent-bazaar", "healthcheck", "http://127.0.0.1:8002/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  merchant-warranty:
+    <<: *service
+    command:
+      - "merchant"
+      - "--config"
+      - "/app/examples/merchant-warranty.json"
+      - "--addr"
+      - "0.0.0.0:8003"
+      - "--public-url"
+      - "http://merchant-warranty:8003"
+      - "--static"
+      - "/app/web"
+    environment:
+      AGENT_BAZAAR_API_KEY_FILE: /run/agent-bazaar/admin
+      AGENT_BAZAAR_DB: /data/agent-bazaar.db
+      AGENT_BAZAAR_AGENT_KEYS: /run/agent-bazaar/agent-keys.json
+      AGENT_BAZAAR_DIRECTORY: http://directory:8090
+      AGENT_BAZAAR_DIRECTORY_KEY_FILE: /run/agent-bazaar/directory-key
+      AGENT_BAZAAR_LLM_ENABLED: ${AGENT_BAZAAR_LLM_ENABLED:-false}
+      AGENT_BAZAAR_LLM_BASE_URL: ${AGENT_BAZAAR_LLM_BASE_URL:-}
+      AGENT_BAZAAR_LLM_MODEL: ${AGENT_BAZAAR_LLM_MODEL:-}
+      AGENT_BAZAAR_LLM_API_KEY: ${AGENT_BAZAAR_LLM_API_KEY:-}
+    ports:
+      - "127.0.0.1:8003:8003"
+    volumes:
+      - merchant-warranty-data:/data
+      - merchant-warranty-secrets:/run/agent-bazaar:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      directory:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/agent-bazaar", "healthcheck", "http://127.0.0.1:8003/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  buyer:
+    <<: *service
+    command:
+      - "serve"
+      - "--addr"
+      - "0.0.0.0:8080"
+      - "--static"
+      - "/app/web"
+      - "--no-demo-merchants"
+    environment:
+      AGENT_BAZAAR_API_KEY_FILE: /run/agent-bazaar/admin
+      AGENT_BAZAAR_DB: /data/agent-bazaar.db
+      AGENT_BAZAAR_DIRECTORY: http://directory:8090
+      AGENT_BAZAAR_CREDENTIALS: /run/agent-bazaar/credentials.json
+      AGENT_BAZAAR_LLM_ENABLED: ${AGENT_BAZAAR_LLM_ENABLED:-false}
+      AGENT_BAZAAR_LLM_BASE_URL: ${AGENT_BAZAAR_LLM_BASE_URL:-}
+      AGENT_BAZAAR_LLM_MODEL: ${AGENT_BAZAAR_LLM_MODEL:-}
+      AGENT_BAZAAR_LLM_API_KEY: ${AGENT_BAZAAR_LLM_API_KEY:-}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - buyer-data:/data
+      - buyer-secrets:/run/agent-bazaar:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      directory:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/agent-bazaar", "healthcheck", "http://127.0.0.1:8080/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  buyer-data: {}
+  buyer-secrets: {}
+  directory-data: {}
+  directory-secrets: {}
+  merchant-premium-data: {}
+  merchant-premium-secrets: {}
+  merchant-budget-data: {}
+  merchant-budget-secrets: {}
+  merchant-warranty-data: {}
+  merchant-warranty-secrets: {}

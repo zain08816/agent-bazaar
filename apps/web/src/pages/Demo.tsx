@@ -41,17 +41,19 @@ function stepDetail(step: Step): string | undefined {
 
 type StallState = "idle" | "bidding" | "shortlisted" | "winner";
 
-function stallStates(n: Negotiation | null, merchants: Merchant[]) {
-  return merchants.map((m) => {
+function stallStates(n: Negotiation | null, merchants: Merchant[], sku: string) {
+  const wanted = n?.mandate.sku ?? sku;
+  return merchants.filter((m) => m.catalog.some((p) => p.sku === wanted)).map((m) => {
     let state: StallState = "idle";
-    let price: number | undefined = m.policy.listUnitPriceCents;
+    const product = m.catalog.find((p) => p.sku === wanted);
+    let price: number | undefined = product?.listUnitPriceCents;
     if (n) {
       const related = n.steps.filter((s) => s.merchantId === m.agentId);
       const isWinnerMerchant = n.winnerMerchantId === m.agentId;
       if (isWinnerMerchant && n.deal) {
         state = "winner";
       } else if (
-        related.some((s) => s.kind === "accept" || s.kind === "select_winner") ||
+        related.some((s) => s.kind === "quote" || s.kind === "accept" || s.kind === "select_winner") ||
         isWinnerMerchant
       ) {
         state = "shortlisted";
@@ -65,7 +67,7 @@ function stallStates(n: Negotiation | null, merchants: Merchant[]) {
         price = n.winnerTerms.unitPriceCents;
       }
     }
-    return { merchant: m, state, price };
+    return { merchant: m, state, price, product };
   });
 }
 
@@ -132,8 +134,8 @@ export function Demo() {
   }, [negotiation, selectedStep]);
 
   const stalls = useMemo(
-    () => stallStates(negotiation, merchants),
-    [negotiation, merchants],
+    () => stallStates(negotiation, merchants, mandate.sku),
+    [negotiation, merchants, mandate.sku],
   );
 
   const applyNegotiation = useCallback((n: Negotiation) => {
@@ -153,16 +155,23 @@ export function Demo() {
       playTimer.current = null;
     }
     try {
-      const n = await createNegotiation({
-        scenarioId,
-        mandate: {
-          maxUnitPriceCents: mandate.maxUnitPriceCents,
-          autoApproveMaxCents: mandate.autoApproveMaxCents,
-          minWarrantyMonths: mandate.minWarrantyMonths,
-          maxShippingDays: mandate.maxShippingDays,
-        },
-        autoRun: false,
-      });
+      const n = await createNegotiation(
+        scenarioId === "custom"
+          ? { mandate, autoRun: false }
+          : {
+              scenarioId,
+              mandate: {
+                sku: mandate.sku,
+                quantity: mandate.quantity,
+                currency: mandate.currency,
+                maxUnitPriceCents: mandate.maxUnitPriceCents,
+                autoApproveMaxCents: mandate.autoApproveMaxCents,
+                minWarrantyMonths: mandate.minWarrantyMonths,
+                maxShippingDays: mandate.maxShippingDays,
+              },
+              autoRun: false,
+            },
+      );
       applyNegotiation(n);
       negotiationRef.current = n;
       setTab("payload");
@@ -181,6 +190,9 @@ export function Demo() {
     setScenarioId(id);
     const sc = scenarios.find((s) => s.id === id);
     if (sc) setMandate({ ...defaultMandate, ...sc.mandate });
+    if (id === "custom") {
+      setMandate((m) => ({ ...m, allowedAgentId: undefined, expiresAt: undefined, category: undefined }));
+    }
   };
 
   const next = useCallback(async () => {
@@ -356,7 +368,7 @@ export function Demo() {
             Negotiation workbench
           </h1>
           <p className="mt-1 max-w-2xl text-[13px] text-fg3 sm:text-[14px]">
-            Negotiate with three merchants and select the best offer within your limits.
+            Negotiate with merchants and select the best offer within your limits.
             A completed negotiation produces a deal record.
           </p>
         </div>
@@ -386,7 +398,7 @@ export function Demo() {
       {/* Merchant stalls strip */}
       {stalls.length > 0 && (
         <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {stalls.map(({ merchant, state, price }) => (
+          {stalls.map(({ merchant, state, price, product }) => (
             <div
               key={merchant.agentId}
               className={["stall rounded-[5px]", state === "winner" ? "stall-winner" : "", state === "shortlisted" ? "stall-shortlist" : ""].join(" ")}
@@ -396,7 +408,7 @@ export function Demo() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="font-display text-[14px] font-semibold text-fg">{merchant.name}</div>
-                    <div className="font-mono text-[10px] text-fg4">{merchant.style}</div>
+                    <div className="font-mono text-[10px] text-fg4">{product?.title || product?.sku}</div>
                   </div>
                   <span
                     className={[
@@ -414,8 +426,7 @@ export function Demo() {
                   </span>
                 </div>
                 <div className="mt-1 font-mono text-[10px] text-fg4">
-                  list {formatMoney(merchant.policy.listUnitPriceCents)} · floor{" "}
-                  {formatMoney(merchant.policy.floorUnitPriceCents)}
+                  list {product ? formatMoney(product.listUnitPriceCents) : "—"}
                 </div>
               </div>
             </div>
@@ -466,6 +477,16 @@ export function Demo() {
                 ) : null}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => onScenario("custom")}
+              className={[
+                "rounded-[4px] px-3 py-2.5 text-left text-[13px] font-medium",
+                scenarioId === "custom" ? "bg-brass text-bg0h" : "text-fg2 hover:bg-bg1",
+              ].join(" ")}
+            >
+              Custom mandate
+            </button>
           </div>
 
           <div className="mt-auto border-t border-bg2 px-4 py-3">
@@ -473,6 +494,25 @@ export function Demo() {
               Mandate
             </h3>
             <div className="grid gap-3">
+              <label className="grid gap-1 text-[12px] text-fg3">
+                Product SKU
+                <input
+                  className="manage-input"
+                  list="demo-products"
+                  value={mandate.sku}
+                  onChange={(e) => setMandate((m) => ({ ...m, sku: e.target.value }))}
+                />
+                <datalist id="demo-products">
+                  {Array.from(new Set(merchants.flatMap((m) => m.catalog.map((p) => p.sku)))).map((sku) => (
+                    <option key={sku} value={sku} />
+                  ))}
+                </datalist>
+              </label>
+              <Field
+                label="Quantity"
+                value={mandate.quantity}
+                onChange={(v) => setMandate((m) => ({ ...m, quantity: v }))}
+              />
               <Field
                 label="Max price (¢)"
                 value={mandate.maxUnitPriceCents}
@@ -597,7 +637,7 @@ export function Demo() {
                 {negotiation.steps.map((step) => {
                   const active = step.index === activeStep?.index;
                   const detail = stepDetail(step);
-                  const isShortlist = step.kind === "accept";
+                  const isShortlist = step.kind === "quote";
                   const isWinner = step.kind === "select_winner";
                   return (
                     <li key={`${step.index}-${step.kind}`}>

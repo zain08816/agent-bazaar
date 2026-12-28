@@ -21,6 +21,11 @@ export type Mandate = {
   expiresAt?: string;
   allowedAgentId?: string;
   category?: string;
+  maxTotalCents?: number;
+  minReturnsDays?: number;
+  openingPriceCents?: number;
+  requireApproval?: boolean;
+  allowedMerchants?: string[];
 };
 
 export type PolicyCheck = {
@@ -36,15 +41,20 @@ export type APIError = {
 };
 
 export type Act = {
-  kind: string;
+  schema: string;
   actId: string;
   sessionId: string;
   round: number;
   sequence: number;
   sender: string;
-  inReplyTo?: string;
-  terms?: GoodsTerms;
-  commentary?: string;
+  inReplyTo?: string | null;
+  timestamp: string;
+  expiresAt?: string | null;
+  payload: {
+    terms?: GoodsTerms;
+    commentary?: string;
+    reason?: string;
+  };
 };
 
 export type Step = {
@@ -73,6 +83,13 @@ export type DealRecord = {
   };
   transcriptHash: string;
   recordHash: string;
+  signatures?: {
+    party: string;
+    agentId: string;
+    algorithm: string;
+    publicKey: string;
+    value: string;
+  }[];
 };
 
 export type Negotiation = {
@@ -102,21 +119,26 @@ export type Scenario = {
   buyerAgentId: string;
 };
 
+export type PublicProduct = {
+  sku: string;
+  title?: string;
+  listUnitPriceCents: number;
+  currency: string;
+  defaultWarrantyMonths: number;
+  defaultShippingDays: number;
+  defaultReturnsDays: number;
+  category?: string;
+  tags?: string[];
+  available: boolean;
+};
+
 export type Merchant = {
   agentId: string;
   name: string;
   endpoint: string;
-  style: string;
-  concessionCents: number;
-  policy: {
-    sku: string;
-    title?: string;
-    listUnitPriceCents: number;
-    floorUnitPriceCents: number;
-    currency: string;
-    defaultWarrantyMonths: number;
-    defaultShippingDays: number;
-  };
+  publicKey?: string;
+  catalog: PublicProduct[];
+  remote?: boolean;
 };
 
 export function formatMoney(cents: number): string {

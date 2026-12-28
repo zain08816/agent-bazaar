@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-bazaar:negotiation:v1:offer",
+  "title": "OfferAct",
+  "type": "object",
+  "required": [
+    "schema",
+    "actId",
+    "sessionId",
+    "round",
+    "sequence",
+    "timestamp",
+    "expiresAt",
+    "payload",
+    "sender"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "enum": [
+        "urn:agent-bazaar:negotiation:v1:offer",
+        "urn:agent-bazaar:negotiation:v1:counteroffer"
+      ]
+    },
+    "actId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "inReplyTo": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "round": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sender": {
+      "type": "string",
+      "enum": [
+        "buyer",
+        "merchant"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "terms"
+      ],
+      "properties": {
+        "terms": {
+          "$ref": "urn:agent-bazaar:negotiation:v1:goods-terms"
+        },
+        "commentary": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

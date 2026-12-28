@@ -10,7 +10,8 @@
     "round",
     "sequence",
     "timestamp",
-    "payload"
+    "payload",
+    "sender"
   ],
   "additionalProperties": false,
   "properties": {
@@ -19,15 +20,22 @@
     },
     "actId": {
       "type": "string",
-      "format": "uuid"
+      "minLength": 1
     },
     "sessionId": {
       "type": "string",
       "minLength": 1
     },
     "inReplyTo": {
-      "type": ["string", "null"],
-      "format": "uuid"
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "round": {
       "type": "integer",
@@ -43,13 +51,19 @@
     },
     "sender": {
       "type": "string",
-      "enum": ["buyer", "merchant"]
+      "enum": [
+        "buyer",
+        "merchant"
+      ]
     },
     "payload": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "reason": {
+          "type": "string"
+        },
+        "commentary": {
           "type": "string"
         }
       }

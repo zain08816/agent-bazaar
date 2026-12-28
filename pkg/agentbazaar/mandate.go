@@ -87,6 +87,28 @@ func EvaluateMandate(m Mandate, terms GoodsTerms, now time.Time, buyerAgentID st
 		})
 	}
 
+	if m.MaxTotalCents > 0 {
+		totalOK := terms.Quantity > 0 && terms.UnitPriceCents >= 0 &&
+			(terms.UnitPriceCents == 0 || terms.Quantity <= m.MaxTotalCents/terms.UnitPriceCents)
+		checks = append(checks, PolicyCheck{
+			Rule: "maxTotalCents", Passed: totalOK,
+			Detail: fmt.Sprintf("maximum total %s", FormatMoney(m.MaxTotalCents)),
+		})
+	}
+	if m.MinReturnsDays > 0 {
+		returns := 0
+		if terms.ReturnsDays != nil {
+			returns = *terms.ReturnsDays
+		}
+		checks = append(checks, PolicyCheck{
+			Rule: "minReturnsDays", Passed: returns >= m.MinReturnsDays,
+			Detail: fmt.Sprintf("min %d days, got %d days", m.MinReturnsDays, returns),
+		})
+	}
+	if terms.UnitPriceCents < 0 {
+		checks = append(checks, PolicyCheck{Rule: "unitPriceCents", Passed: false, Detail: "price must not be negative"})
+	}
+
 	ok = true
 	for _, c := range checks {
 		if !c.Passed {
@@ -135,6 +157,9 @@ func (m Mandate) AssertAllows(terms GoodsTerms, now time.Time, buyerAgentID stri
 // NeedsHumanApproval is true when price is above the auto-approve soft cap
 // but still within the hard max.
 func (m Mandate) NeedsHumanApproval(terms GoodsTerms) bool {
+	if m.RequireApproval {
+		return true
+	}
 	if m.AutoApproveMaxCents <= 0 {
 		return false
 	}
@@ -188,7 +213,7 @@ func (p MerchantPolicy) AssertWithinPolicy(terms GoodsTerms) error {
 	if terms.UnitPriceCents < p.FloorUnitPriceCents {
 		return &APIError{
 			Code:    ErrPolicyViolation,
-			Message: fmt.Sprintf("Price %d below floor %d", terms.UnitPriceCents, p.FloorUnitPriceCents),
+			Message: "Price does not satisfy the merchant's pricing policy",
 		}
 	}
 	warranty := 0

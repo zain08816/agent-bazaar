@@ -1,5 +1,20 @@
 import type { Mandate, Merchant, Negotiation, DealRecord, Scenario } from "./types";
 
+const API_KEY_STORAGE = "agent-bazaar-api-key";
+
+export function getApiKey(): string {
+  try {
+    return sessionStorage.getItem(API_KEY_STORAGE) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function setApiKey(key: string) {
+  if (key) sessionStorage.setItem(API_KEY_STORAGE, key);
+  else sessionStorage.removeItem(API_KEY_STORAGE);
+}
+
 export class ApiUnavailableError extends Error {
   constructor(message = "Unable to connect to the Agent Bazaar API") {
     super(message);
@@ -7,13 +22,15 @@ export class ApiUnavailableError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
+  const key = getApiKey();
   try {
     res = await fetch(path, {
       ...init,
       headers: {
         "Content-Type": "application/json",
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
         ...(init?.headers ?? {}),
       },
     });
@@ -30,6 +47,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       body = text;
     }
   }
+
+  if (res.status === 204 && res.ok) return undefined as T;
 
   if (!res.ok) {
     const err = (body as { error?: { code?: string; message?: string } })?.error;
@@ -91,6 +110,7 @@ export function declineNegotiation(id: string) {
 export function verifyDeal(deal: DealRecord) {
   return request<{
     valid: boolean;
+    signaturesValid: boolean;
     recordHash: string;
     computedHash: string;
     verifiedAt: string;

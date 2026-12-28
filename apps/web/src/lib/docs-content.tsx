@@ -71,7 +71,7 @@ const docs: DocPage[] = [
           eligible offer and records the agreement in a <strong>deal record</strong>.
         </p>
         <Callout>
-          Agent Bazaar is experimental software. The demos run rule-based agents in a single process.
+          Agent Bazaar is experimental software. Agents can run together in one process or as independent services connected over A2A.
         </Callout>
         <h2 className="text-[1.15rem] font-semibold">Negotiation lifecycle</h2>
         <ol className="list-decimal space-y-2 pl-5 text-muted">
@@ -84,7 +84,7 @@ const docs: DocPage[] = [
           </li>
           <li>
             <span className="text-ink">Negotiation</span> — Exchange offers and counteroffers with
-            Premium Audio Co, Budget Electronics, and Warranty Plus Shop.
+            the merchants that sell the requested product.
           </li>
           <li>
             <span className="text-ink">Selection</span> — Choose the lowest-priced offer that satisfies
@@ -92,7 +92,7 @@ const docs: DocPage[] = [
           </li>
           <li>
             <span className="text-ink">Deal record</span> — Record the agreed terms, participants, and
-            transcript hash, and compute a SHA-256 hash of the record.
+            transcript hash. Both parties sign the record with Ed25519.
           </li>
         </ol>
       </>
@@ -224,7 +224,7 @@ console.log(res.valid, res.computedHash);`,
     id: "local-setup",
     section: "Getting Started",
     title: "Local Setup",
-    lede: "Use Go 1.22 or later for the server and Node.js 22.12 or later for the web app.",
+    lede: "Use Go 1.24 or later for the server and Node.js 22.12 or later for the web app.",
     body: (
       <>
         <h2 className="text-[1.15rem] font-semibold">Backend</h2>
@@ -245,6 +245,14 @@ npm run lint`}
         <p className="text-muted">
           Serve the built web app from the repository root with{" "}
           <code className="font-mono text-[12px]">./agent-bazaar serve --static apps/web/dist</code>.
+        </p>
+        <h2 className="mt-8 text-[1.15rem] font-semibold">Docker Compose</h2>
+        <CodeBlock code={`docker compose up --build -d
+docker compose exec buyer cat /run/agent-bazaar/admin`} />
+        <p className="text-muted">
+          This starts a directory, three independent merchants, and the buyer web app. Open{" "}
+          <code>/manage</code> and sign in with the printed key. For a single persistent server,
+          pass <code>--db data/agent-bazaar.db</code> to <code>serve</code>.
         </p>
         <h2 className="mt-8 text-[1.15rem] font-semibold">Python implementation</h2>
         <p className="text-muted">
@@ -292,7 +300,7 @@ npm run lint`}
           </li>
           <li>
             <span className="text-ink">Authorization</span> — Optional expiration and buyer agent
-            restrictions are checked when the negotiation is created.
+            restrictions are checked when the negotiation is created and before accepting a quote.
           </li>
         </ul>
       </>
@@ -309,7 +317,9 @@ npm run lint`}
           If <code className="font-mono text-[12px]">allowedAgentId</code> is set and the buyer does
           not match, Agent Bazaar ends the negotiation with{" "}
           <code className="font-mono text-[12px]">AGENT_UNREGISTERED</code>. Agent identifiers are
-          labels; the local server does not authenticate agents.
+          associated with API keys when authentication is enabled. Set{" "}
+          <code>AGENT_BAZAAR_API_KEY</code> to enable authentication, then issue buyer and merchant
+          keys on the Manage page.
         </p>
         <CodeBlock
           code={`{
@@ -330,7 +340,9 @@ npm run lint`}
       <>
         <p className="text-muted">
           The buyer opens a separate session with each merchant. Agents take turns sending offers
-          and counteroffers until one party accepts or the negotiation ends.
+          and counteroffers. Merchants send quotes, and the buyer accepts only the selected quote
+          before withdrawing from the other sessions. Offers expire at the time specified by{" "}
+          <code>expiresAt</code>.
         </p>
         <ul className="list-disc space-y-2 pl-5 text-muted">
           <li><code>offer</code> — Opens a session with proposed terms.</li>
@@ -340,12 +352,9 @@ npm run lint`}
           <li><code>withdraw</code> — Ends the session.</li>
         </ul>
         <p className="text-muted">
-          Go acts use a flat JSON structure with <code>kind</code>, <code>actId</code>,{" "}
-          <code>sessionId</code>, <code>round</code>, <code>sequence</code>, <code>sender</code>,
-          and optional <code>inReplyTo</code>, <code>terms</code>, and <code>commentary</code>.
-          The Python implementation uses the envelope format in{" "}
-          <code>schemas/negotiation/v1/</code>. Both implementations share the goods terms and
-          deal record formats.
+          Go and Python use the same versioned envelope defined in{" "}
+          <code>schemas/negotiation/v1/</code>. Agents validate incoming messages and reject
+          unknown fields.
         </p>
       </>
     ),
@@ -414,13 +423,14 @@ npm run lint`}
         <p className="text-muted">
           <code>transcriptHash</code> covers the structured acts in the selected session, excluding
           commentary. <code>recordHash</code> covers the deal record itself, excluding{" "}
-          <code>recordHash</code>. Both are SHA-256 hashes of compact JSON with sorted keys and
+          <code>recordHash</code> and <code>signatures</code>. Both are SHA-256 hashes of compact JSON with sorted keys and
           escaped non-ASCII characters.
         </p>
         <p className="text-muted">
           Send the deal record to <code>POST /v1/deals/verify</code> in a <code>deal</code> field,
-          or call <code>agentbazaar.VerifyDealRecord</code> in Go. These hashes detect changes to
-          a record; they are unsigned and do not authenticate the participants.
+          or call <code>agentbazaar.VerifySignatures</code> in Go. The buyer and merchant both sign
+          the record with Ed25519. You can also verify a downloaded record with{" "}
+          <code>agent-bazaar verify DEAL_FILE</code>.
         </p>
       </>
     ),
@@ -446,9 +456,9 @@ curl -s 'http://127.0.0.1:8080/v1/merchants?q=warranty'`}
           performs a case-insensitive search across merchant names, products, and tags.
         </p>
         <p className="text-muted">
-          To add a merchant to the Go server, append a <code>Persona</code> to{" "}
-          <code>Default()</code> in <code>internal/merchants/merchants.go</code> and restart the
-          server. The Python directory service also supports registering merchants over HTTP.
+          Add a merchant or register an independent merchant on the Manage page. An independent
+          merchant registers itself when started with <code>--directory</code> and communicates
+          with buyers over A2A 1.0.
         </p>
       </>
     ),
@@ -461,14 +471,15 @@ curl -s 'http://127.0.0.1:8080/v1/merchants?q=warranty'`}
     body: (
       <>
         <p className="text-muted">
-          Edit the merchant definitions in <code>internal/merchants/merchants.go</code>. The{" "}
-          <code>CounterTerms</code> function in the same file determines whether a merchant accepts
-          an offer or responds with a counteroffer.
+          Edit merchants and their products on the Manage page, or load a configuration file such
+          as <code>examples/merchant-budget.json</code>. Each product can define a list price,
+          minimum price, inventory, warranty, shipping, returns, and volume discounts. Catalogs
+          can be imported from JSON or CSV and synchronized from a file or HTTP endpoint.
         </p>
         <p className="text-muted">
-          To change the buyer's limits, pass mandate overrides when creating a negotiation or edit
-          them in the Live Demo. For demonstration purposes, the server exposes merchant policies
-          and includes them in the negotiation timeline.
+          Create buyer mandates on the Manage page or pass <code>--mandate</code> to the{" "}
+          <code>buy</code> command. Buyer budgets and merchant minimum prices are kept private
+          from the other party.
         </p>
       </>
     ),
@@ -526,7 +537,7 @@ curl -s 'http://127.0.0.1:8080/v1/merchants?q=warranty'`}
                 ["MANDATE_EXCEEDED", "No offer satisfies the buyer mandate"],
                 ["MANDATE_EXPIRED", "expiresAt is in the past"],
                 ["AGENT_UNREGISTERED", "Buyer agent not on allow-list"],
-                ["IDEMPOTENCY_CONFLICT", "Idempotency key reused with a different maximum price"],
+                ["IDEMPOTENCY_CONFLICT", "Idempotency key reused with a different request"],
                 ["POLICY_VIOLATION", "Offer violates a merchant policy"],
                 ["DECLINED", "User declined the selected offer"],
                 ["NOT_FOUND", "Unknown negotiation ID"],

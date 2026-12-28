@@ -26,7 +26,7 @@ def terms_to_wire(terms: GoodsTerms) -> dict[str, Any]:
         "unitPriceCents": terms.unit_price_cents,
         "currency": terms.currency,
     }
-    if terms.title is not None:
+    if terms.title:
         data["title"] = terms.title
     if terms.warranty_months is not None:
         data["warrantyMonths"] = terms.warranty_months
@@ -34,6 +34,8 @@ def terms_to_wire(terms: GoodsTerms) -> dict[str, Any]:
         data["shippingDays"] = terms.shipping_days
     if terms.returns_days is not None:
         data["returnsDays"] = terms.returns_days
+    if terms.notes:
+        data["notes"] = terms.notes
     return data
 
 
@@ -48,6 +50,8 @@ def act_fingerprint(act: NegotiationAct) -> dict[str, Any]:
     }
     if act.terms is not None:
         body["terms"] = terms_to_wire(act.terms)
+    if act.expires_at is not None:
+        body["expiresAt"] = act.expires_at
     return body
 
 
@@ -148,6 +152,7 @@ def deal_record_from_wire(data: dict[str, Any]) -> DealRecord:
         warranty_months=terms_data.get("warrantyMonths"),
         shipping_days=terms_data.get("shippingDays"),
         returns_days=terms_data.get("returnsDays"),
+        notes=terms_data.get("notes"),
     )
     return DealRecord(
         session_id=data["sessionId"],

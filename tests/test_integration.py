@@ -137,7 +137,21 @@ def test_merchant_http_negotiation(schemas):
     )
     try:
         events = merchant.negotiate(body)["events"]
-        assert [event["type"] for event in events] == ["act", "act", "deal"]
+        assert [event["type"] for event in events] == ["act", "act"]
+        quote = events[-1]["act"]
+        assert quote["schema"].endswith(":counteroffer")
+        accept = make_act(
+            kind="accept",
+            session_id="http-test",
+            sequence=3,
+            round=quote["round"],
+            sender="buyer",
+            in_reply_to=quote["actId"],
+        )
+        events = merchant.negotiate(
+            merchant.NegotiateBody(contextId="http-trip", buyerAgentId="buyer", act=act_to_wire(accept))
+        )["events"]
+        assert [event["type"] for event in events] == ["act", "deal"]
         schemas["deal-record"].validate(events[-1]["deal"])
     finally:
         merchant.agent.sessions.pop("http-test", None)

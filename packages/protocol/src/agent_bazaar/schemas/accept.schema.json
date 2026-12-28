@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:agent-bazaar:negotiation:v1:accept",
+  "title": "AcceptAct",
+  "type": "object",
+  "required": [
+    "schema",
+    "actId",
+    "sessionId",
+    "inReplyTo",
+    "round",
+    "sequence",
+    "timestamp",
+    "payload",
+    "sender"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "urn:agent-bazaar:negotiation:v1:accept"
+    },
+    "actId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "inReplyTo": {
+      "type": "string",
+      "minLength": 1
+    },
+    "round": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expiresAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "sender": {
+      "type": "string",
+      "enum": [
+        "buyer",
+        "merchant"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commentary": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

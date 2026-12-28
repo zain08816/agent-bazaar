@@ -16,13 +16,13 @@ const endpoints = [
   {
     method: "GET",
     path: "/v1/merchants",
-    desc: "Discover merchants and their policies. Optional query parameters: sku and q.",
+    desc: "Discover merchants and their public catalogs. Optional query parameters: sku and q.",
     status: "200",
   },
   {
     method: "POST",
     path: "/v1/negotiations",
-    desc: "Create a negotiation. Body: scenarioId?, mandate?, buyerAgentId?, autoRun?, idempotencyKey?.",
+    desc: "Create a negotiation. Body: scenarioId?, mandate?, mandateId?, buyerAgentId?, autoRun?, idempotencyKey?.",
     status: "201",
   },
   {
@@ -58,9 +58,28 @@ const endpoints = [
   {
     method: "POST",
     path: "/v1/deals/verify",
-    desc: "Recompute the SHA-256 hash of a deal record. Body: { deal }.",
+    desc: "Verify the hash and signatures of a deal record. Body: { deal, requireSignatures? }.",
     status: "200",
   },
+  {"method": "GET", "path": "/v1/negotiations", "desc": "List negotiations; optional status filter", "status": "200"},
+  {"method": "GET", "path": "/v1/deals", "desc": "List completed deals", "status": "200"},
+  {"method": "GET", "path": "/v1/manage/merchants", "desc": "List hosted merchants and their private configurations; administrator only", "status": "200"},
+  {"method": "POST", "path": "/v1/manage/merchants", "desc": "Create a hosted merchant", "status": "201"},
+  {"method": "PUT", "path": "/v1/manage/merchants/{id}", "desc": "Replace a hosted merchant's configuration", "status": "200"},
+  {"method": "DELETE", "path": "/v1/manage/merchants/{id}", "desc": "Delete a hosted merchant", "status": "204"},
+  {"method": "POST", "path": "/v1/manage/merchants/{id}/import", "desc": "Replace a merchant catalog with a JSON array or CSV file", "status": "200"},
+  {"method": "POST", "path": "/v1/manage/merchants/{id}/sync", "desc": "Synchronize a merchant catalog from its configured source", "status": "200"},
+  {"method": "GET", "path": "/v1/directory/merchants", "desc": "List registered independent merchants", "status": "200"},
+  {"method": "PUT", "path": "/v1/directory/merchants/{id}", "desc": "Register or refresh an independent merchant with {\"endpoint\": \"http://...\"}", "status": "200"},
+  {"method": "DELETE", "path": "/v1/directory/merchants/{id}", "desc": "Remove an independent merchant from the directory", "status": "204"},
+  {"method": "GET", "path": "/v1/mandates", "desc": "List saved buyer mandates", "status": "200"},
+  {"method": "POST", "path": "/v1/mandates", "desc": "Save a buyer mandate", "status": "201"},
+  {"method": "PUT", "path": "/v1/mandates/{id}", "desc": "Update a saved mandate", "status": "200"},
+  {"method": "DELETE", "path": "/v1/mandates/{id}", "desc": "Delete a saved mandate", "status": "204"},
+  {"method": "GET", "path": "/v1/auth", "desc": "Return the authenticated role and agent", "status": "200"},
+  {"method": "GET", "path": "/v1/keys", "desc": "List issued API keys; administrator only", "status": "200"},
+  {"method": "POST", "path": "/v1/keys", "desc": "Issue an API key with {\"role\": \"buyer\", \"agentId\": \"alice\"}", "status": "201"},
+  {"method": "DELETE", "path": "/v1/keys/{id}", "desc": "Revoke an API key", "status": "204"},
 ];
 
 export function ApiReference() {
@@ -75,7 +94,7 @@ export function ApiReference() {
         <code className="rounded bg-bg1 px-1 py-0.5 font-mono text-[12px] text-brass-bright">
           {"{ error: { code, message, details } }"}
         </code>
-        . Local CORS allows localhost origins.
+        . When authentication is enabled, send an API key in the Authorization header as a Bearer token.
       </p>
 
       <div className="mt-8 divide-y divide-bg2 border-y border-bg2">
