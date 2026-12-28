@@ -495,6 +495,13 @@ func cmdBuy(args []string) int {
 	currency := fs.String("currency", "USD", "currency code")
 	warranty := fs.Int("min-warranty", 0, "minimum warranty in months")
 	shipping := fs.Int("max-shipping", -1, "maximum shipping time in days")
+	returns := fs.Int("min-returns", 0, "minimum return period in days")
+	warrantyValue := fs.Int("warranty-value-cents", 0, "value of each additional warranty month in cents")
+	shippingValue := fs.Int("shipping-value-cents", 0, "value of each day of faster shipping in cents")
+	returnsValue := fs.Int("returns-value-cents", 0, "value of each additional return day in cents")
+	preferWarranty := fs.Int("prefer-warranty", -1, "preferred warranty in months")
+	preferShipping := fs.Int("prefer-shipping", -1, "preferred shipping time in days")
+	preferReturns := fs.Int("prefer-returns", -1, "preferred return period in days")
 	buyer := fs.String("buyer", "buyer-demo-001", "buyer agent ID")
 	approve := fs.Bool("approve", false, "approve the deal if human approval is required")
 	asJSON := fs.Bool("json", false, "print machine-readable JSON")
@@ -520,6 +527,25 @@ func cmdBuy(args []string) int {
 			}
 			if *shipping >= 0 {
 				m.MaxShippingDays = shipping
+			}
+			m.MinReturnsDays = *returns
+			if *warrantyValue != 0 || *shippingValue != 0 || *returnsValue != 0 ||
+				*preferWarranty >= 0 || *preferShipping >= 0 || *preferReturns >= 0 {
+				p := &agentbazaar.TermPreferences{
+					WarrantyMonthValueCents: *warrantyValue,
+					ShippingDayValueCents:   *shippingValue,
+					ReturnsDayValueCents:    *returnsValue,
+				}
+				if *preferWarranty >= 0 {
+					p.PreferredWarrantyMonths = preferWarranty
+				}
+				if *preferShipping >= 0 {
+					p.PreferredShippingDays = preferShipping
+				}
+				if *preferReturns >= 0 {
+					p.PreferredReturnsDays = preferReturns
+				}
+				m.Preferences = p
 			}
 		}
 		req := engine.CreateRequest{Mandate: &m, BuyerAgentID: *buyer, AutoRun: true}

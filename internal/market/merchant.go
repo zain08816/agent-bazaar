@@ -37,6 +37,11 @@ type Product struct {
 	Stock           *int             `json:"stock,omitempty"`
 	ConcessionCents *int             `json:"concessionCents,omitempty"`
 	VolumeDiscounts []VolumeDiscount `json:"volumeDiscounts,omitempty"`
+
+	MaxReturnsDays          int `json:"maxReturnsDays,omitempty"`
+	WarrantyMonthPriceCents int `json:"warrantyMonthPriceCents,omitempty"`
+	ExpediteDayPriceCents   int `json:"expediteDayPriceCents,omitempty"`
+	ReturnsDayPriceCents    int `json:"returnsDayPriceCents,omitempty"`
 }
 
 // Config is the private configuration of a merchant agent.
@@ -156,6 +161,17 @@ func (c *Config) Validate() error {
 		}
 		if p.DefaultShippingDays < p.MinShippingDays {
 			return invalid("product %s default shipping is faster than its minimum", p.SKU)
+		}
+		if p.MaxReturnsDays < 0 || p.MaxReturnsDays > 100000 {
+			return invalid("product %s has an invalid maximum return period", p.SKU)
+		}
+		if p.MaxReturnsDays > 0 && p.MaxReturnsDays < p.defaultReturns() {
+			return invalid("product %s default return period exceeds its maximum", p.SKU)
+		}
+		for _, v := range []int{p.WarrantyMonthPriceCents, p.ExpediteDayPriceCents, p.ReturnsDayPriceCents} {
+			if v < 0 || v > 1_000_000_000 {
+				return invalid("product %s has an invalid term price", p.SKU)
+			}
 		}
 		if p.Stock != nil && (*p.Stock < 0 || *p.Stock > limit) {
 			return invalid("product %s has invalid stock", p.SKU)
@@ -364,6 +380,62 @@ func policyError(message string) *agentbazaar.APIError {
 	return &agentbazaar.APIError{Code: agentbazaar.ErrPolicyViolation, Message: message}
 }
 
+func (p Product) defaultReturns() int {
+	if p.DefaultReturnsDays == 0 {
+		return 30
+	}
+	return p.DefaultReturnsDays
+}
+
+func (p Product) maxReturns() int {
+	if p.MaxReturnsDays == 0 {
+		return max(p.defaultReturns(), 60)
+	}
+	return p.MaxReturnsDays
+}
+
+// includedWarranty is the warranty covered by the list price.
+func (p Product) includedWarranty(style string) int {
+	if style == "warranty" && p.DefaultWarrantyMonths < 24 {
+		return min(24, p.MaxWarrantyMonths)
+	}
+	return p.DefaultWarrantyMonths
+}
+
+// termAdjustment is the change in unit price for terms that differ from those
+// included in the list price. Credits for reduced terms are limited to 10% of
+// the list price.
+func (p Product) termAdjustment(style string, t agentbazaar.GoodsTerms) int {
+	adj := 0
+	if t.WarrantyMonths != nil {
+		adj += (min(*t.WarrantyMonths, 100000) - p.includedWarranty(style)) * p.WarrantyMonthPriceCents
+	}
+	if t.ShippingDays != nil {
+		adj += (p.DefaultShippingDays - min(*t.ShippingDays, 100000)) * p.ExpediteDayPriceCents
+	}
+	if t.ReturnsDays != nil {
+		adj += (min(*t.ReturnsDays, 100000) - p.defaultReturns()) * p.ReturnsDayPriceCents
+	}
+	return max(adj, -p.ListUnitPriceCents/10)
+}
+
+func (p Product) minimumPrice(adj int) int {
+	return p.FloorUnitPriceCents + max(adj, 0)
+}
+
+func (p Product) checkTerms(style string, t agentbazaar.GoodsTerms) error {
+	if err := p.AssertWithinPolicy(t); err != nil {
+		return err
+	}
+	if t.ReturnsDays != nil && *t.ReturnsDays > p.maxReturns() {
+		return policyError("Return period above merchant max")
+	}
+	if t.UnitPriceCents < p.minimumPrice(p.termAdjustment(style, t)) {
+		return policyError("Price does not satisfy the merchant's pricing policy")
+	}
+	return nil
+}
+
 func (m *Merchant) quote(ctx context.Context, p Product, incoming agentbazaar.GoodsTerms, round int, previous *agentbazaar.GoodsTerms) (agentbazaar.GoodsTerms, string, error) {
 	if incoming.Currency != p.Currency {
 		return incoming, "", policyError("Currency mismatch")
@@ -375,25 +447,30 @@ func (m *Merchant) quote(ctx context.Context, p Product, incoming agentbazaar.Go
 	if p.ConcessionCents != nil {
 		concession = *p.ConcessionCents
 	}
+	style := m.config.Style
 	out := p.MerchantPolicy.ListTerms(incoming.Quantity)
 	if incoming.WarrantyMonths != nil {
 		out.WarrantyMonths = agentbazaar.IntPtr(min(*incoming.WarrantyMonths, p.MaxWarrantyMonths))
 	}
-	if m.config.Style == "warranty" && *out.WarrantyMonths < 24 {
+	if style == "warranty" && *out.WarrantyMonths < 24 {
 		out.WarrantyMonths = agentbazaar.IntPtr(min(24, p.MaxWarrantyMonths))
 	}
 	if incoming.ShippingDays != nil {
 		out.ShippingDays = agentbazaar.IntPtr(max(*incoming.ShippingDays, p.MinShippingDays))
 	}
-	if m.config.Style == "budget" && *out.ShippingDays > 7 {
+	if style == "budget" && *out.ShippingDays > 7 {
 		out.ShippingDays = agentbazaar.IntPtr(max(7, p.MinShippingDays))
 	}
+	if incoming.ReturnsDays != nil {
+		out.ReturnsDays = agentbazaar.IntPtr(min(*incoming.ReturnsDays, p.maxReturns()))
+	}
+	adj := p.termAdjustment(style, out)
 
 	// Quotes start from the public list price. The private minimum only limits
 	// how far the merchant lowers its price.
 	list := p.ListUnitPriceCents
 	initial := 5
-	switch m.config.Style {
+	switch style {
 	case "premium":
 		initial = 2
 	case "budget":
@@ -419,9 +496,13 @@ func (m *Merchant) quote(ctx context.Context, p Product, incoming agentbazaar.Go
 	if discount > 0 && price > 0 {
 		price -= price * discount / 100
 	}
+	previousBase := 0
+	if previous != nil {
+		previousBase = previous.UnitPriceCents - p.termAdjustment(style, *previous)
+	}
 	if price < p.FloorUnitPriceCents {
-		if previous != nil && previous.UnitPriceCents >= p.FloorUnitPriceCents {
-			price = previous.UnitPriceCents
+		if previous != nil && previousBase >= p.FloorUnitPriceCents {
+			price = previousBase
 		} else {
 			// Use the lowest price on a schedule derived from the list price
 			// that still satisfies the merchant's minimum.
@@ -436,14 +517,16 @@ func (m *Merchant) quote(ctx context.Context, p Product, incoming agentbazaar.Go
 		}
 	}
 	// Meet a buyer offer that is higher than the scheduled quote.
-	if incoming.UnitPriceCents > price && incoming.UnitPriceCents >= p.FloorUnitPriceCents {
+	offered := incoming.UnitPriceCents - adj
+	if offered > price && offered >= p.FloorUnitPriceCents {
 		if previous == nil {
-			price = min(incoming.UnitPriceCents, list)
-		} else if incoming.UnitPriceCents < previous.UnitPriceCents {
-			price = incoming.UnitPriceCents
+			price = min(offered, list)
+		} else if offered < previousBase {
+			price = offered
 		}
 	}
-	out.UnitPriceCents = price
+	floor := p.minimumPrice(adj)
+	out.UnitPriceCents = max(floor, price+adj)
 	commentary := ""
 	if m.Advisor != nil {
 		suggestion, err := m.Advisor.Suggest(ctx, advisor.Input{
@@ -453,16 +536,16 @@ func (m *Merchant) quote(ctx context.Context, p Product, incoming agentbazaar.Go
 			if suggestion.UnitPriceCents != nil {
 				candidate := out
 				candidate.UnitPriceCents = *suggestion.UnitPriceCents
-				if candidate.UnitPriceCents >= p.FloorUnitPriceCents &&
-					candidate.UnitPriceCents <= p.ListUnitPriceCents &&
-					p.AssertWithinPolicy(candidate) == nil {
+				if candidate.UnitPriceCents >= floor &&
+					candidate.UnitPriceCents <= p.ListUnitPriceCents+max(adj, 0) &&
+					p.checkTerms(style, candidate) == nil {
 					out = candidate
 				}
 			}
 			commentary = suggestion.Commentary
 		}
 	}
-	if err := p.AssertWithinPolicy(out); err != nil {
+	if err := p.checkTerms(style, out); err != nil {
 		return incoming, "", err
 	}
 	if commentary == "" {
@@ -552,7 +635,7 @@ func (m *Merchant) Handle(ctx context.Context, req Request, taskID string, now t
 			return Response{}, "", &agentbazaar.APIError{Code: agentbazaar.ErrUnknownSKU, Message: "Product is no longer available"}
 		}
 		p := m.config.Products[i]
-		if err := p.AssertWithinPolicy(terms); err != nil {
+		if err := p.checkTerms(m.config.Style, terms); err != nil {
 			return Response{}, "", err
 		}
 		if p.Stock != nil && *p.Stock < terms.Quantity {
@@ -595,9 +678,11 @@ func (m *Merchant) Handle(ctx context.Context, req Request, taskID string, now t
 					previous := s.Transcript[j]
 					if previous.Sender == agentbazaar.PartyMerchant && previous.Terms != nil {
 						p := m.config.Products[i]
-						if previous.Terms.UnitPriceCents < terms.UnitPriceCents &&
-							previous.Terms.UnitPriceCents >= p.FloorUnitPriceCents {
-							terms.UnitPriceCents = previous.Terms.UnitPriceCents
+						style := m.config.Style
+						adj := p.termAdjustment(style, terms)
+						prior := previous.Terms.UnitPriceCents - p.termAdjustment(style, *previous.Terms)
+						if prior < terms.UnitPriceCents-adj && prior >= p.FloorUnitPriceCents {
+							terms.UnitPriceCents = max(p.minimumPrice(adj), prior+adj)
 							commentary = fmt.Sprintf("%s offers %s", m.config.Name, agentbazaar.FormatMoney(terms.UnitPriceCents))
 						}
 						break

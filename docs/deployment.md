@@ -82,7 +82,10 @@ The files in [`examples/`](../examples) show merchant configurations. Each merch
 | `floorUnitPriceCents` | Private minimum price |
 | `defaultWarrantyMonths`, `maxWarrantyMonths` | Warranty terms |
 | `defaultShippingDays`, `minShippingDays` | Shipping terms |
-| `defaultReturnsDays` | Return period; 0 uses 30 days |
+| `defaultReturnsDays`, `maxReturnsDays` | Return period and its maximum; 0 uses 30 days for the default and at least 60 days for the maximum |
+| `warrantyMonthPriceCents` | Optional price added per unit for each warranty month beyond the included warranty |
+| `expediteDayPriceCents` | Optional price added per unit for each day of faster shipping |
+| `returnsDayPriceCents` | Optional price added per unit for each additional return day |
 | `stock` | Optional inventory count, reduced when a deal completes |
 | `concessionCents` | Optional price reduction per round for this product |
 | `volumeDiscounts` | Array of `{"minQuantity": 10, "discountPercent": 5}` entries |
@@ -99,7 +102,7 @@ To host merchants inside the buyer server, pass `--merchant-config FILE` to `ser
   --merchant-config examples/merchant-budget.json
 ```
 
-See [buyer mandates](protocol.md#buyer-mandates) for all mandate fields. To use a running buyer server:
+See [buyer mandates](protocol.md#buyer-mandates) for all mandate fields. [`examples/mandate-preferences.json`](../examples/mandate-preferences.json) shows a mandate that weighs terms against price. To use a running buyer server:
 
 ```bash
 ./bin/agent-bazaar buy --server http://127.0.0.1:8080 --mandate examples/mandate.json

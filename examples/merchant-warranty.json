@@ -20,7 +20,11 @@
       "stock": 10,
       "tags": [
         "audio"
-      ]
+      ],
+      "maxReturnsDays": 60,
+      "warrantyMonthPriceCents": 15,
+      "expediteDayPriceCents": 100,
+      "returnsDayPriceCents": 5
     },
     {
       "sku": "BOOK-GO",
@@ -37,7 +41,11 @@
       "stock": 12,
       "tags": [
         "books"
-      ]
+      ],
+      "maxReturnsDays": 60,
+      "warrantyMonthPriceCents": 8,
+      "expediteDayPriceCents": 50,
+      "returnsDayPriceCents": 3
     }
   ]
 }

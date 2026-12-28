@@ -609,6 +609,7 @@
   width: fit-content;
 }
 .manage-details[open] > summary { margin-bottom: 1rem; }
+.manage-details > p { margin-bottom: 1rem; }
 .manage-toolbar { margin: 1rem 0; max-width: 24rem; }
 .manage-empty {
   border: 1px dashed var(--color-bg3);

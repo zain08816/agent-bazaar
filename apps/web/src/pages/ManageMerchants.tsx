@@ -78,6 +78,14 @@ function MerchantEditor({
           delete p.stock;
           delete p.concessionCents;
           delete p.volumeDiscounts;
+          delete p.maxReturnsDays;
+          delete p.warrantyMonthPriceCents;
+          delete p.expediteDayPriceCents;
+          delete p.returnsDayPriceCents;
+          if (v("maxReturns")) p.maxReturnsDays = integer(v("maxReturns"), `${label} maximum return period`);
+          if (v("warrantyPrice")) p.warrantyMonthPriceCents = cents(v("warrantyPrice"), `${label} warranty price`);
+          if (v("expeditePrice")) p.expediteDayPriceCents = cents(v("expeditePrice"), `${label} faster shipping price`);
+          if (v("returnsPrice")) p.returnsDayPriceCents = cents(v("returnsPrice"), `${label} return period price`);
           if (v("stock")) p.stock = integer(v("stock"), `${label} stock`);
           if (v("concession")) p.concessionCents = cents(v("concession"), `${label} price reduction`);
           if (v("discounts")) {
@@ -194,6 +202,32 @@ function MerchantEditor({
                     initial={p.defaultReturnsDays}
                     required
                     hint="Use 0 for the default 30-day period."
+                  />
+                  <Field
+                    label="Maximum returns (days)"
+                    name={n("maxReturns")}
+                    type="number"
+                    min={0}
+                    initial={p.maxReturnsDays || ""}
+                    hint="Leave empty for 60 days or the default period, whichever is longer."
+                  />
+                  <Field
+                    label="Price per extra warranty month"
+                    name={n("warrantyPrice")}
+                    initial={p.warrantyMonthPriceCents ? decimal(p.warrantyMonthPriceCents) : ""}
+                    hint="Added to the unit price beyond the included warranty."
+                  />
+                  <Field
+                    label="Price per day of faster shipping"
+                    name={n("expeditePrice")}
+                    initial={p.expediteDayPriceCents ? decimal(p.expediteDayPriceCents) : ""}
+                    hint="Added to the unit price for each day sooner."
+                  />
+                  <Field
+                    label="Price per extra return day"
+                    name={n("returnsPrice")}
+                    initial={p.returnsDayPriceCents ? decimal(p.returnsDayPriceCents) : ""}
+                    hint="Added to the unit price beyond the default return period."
                   />
                   <Field
                     label="Product price reduction per round"

@@ -71,6 +71,8 @@ func ParseProducts(data []byte) ([]Product, error) {
 		"defaultWarrantyMonths": "int", "defaultShippingDays": "int",
 		"defaultReturnsDays": "int", "maxWarrantyMonths": "int", "minShippingDays": "int",
 		"stock": "int", "concessionCents": "int", "tags": "tags",
+		"maxReturnsDays": "int", "warrantyMonthPriceCents": "int",
+		"expediteDayPriceCents": "int", "returnsDayPriceCents": "int",
 	}
 	seen := map[string]bool{}
 	for i, h := range header {

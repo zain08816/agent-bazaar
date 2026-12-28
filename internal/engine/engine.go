@@ -334,6 +334,9 @@ func mergeMandate(base, over agentbazaar.Mandate) agentbazaar.Mandate {
 	if over.AllowedMerchants != nil {
 		out.AllowedMerchants = over.AllowedMerchants
 	}
+	if over.Preferences != nil {
+		out.Preferences = over.Preferences
+	}
 	return out
 }
 
@@ -690,6 +693,9 @@ func (e *Engine) plan(n *Negotiation) error {
 
 	sort.Slice(compliant, func(i, j int) bool {
 		a, b := compliant[i].terms, compliant[j].terms
+		if ca, cb := n.Mandate.EffectiveCost(a), n.Mandate.EffectiveCost(b); ca != cb {
+			return ca < cb
+		}
 		if a.UnitPriceCents != b.UnitPriceCents {
 			return a.UnitPriceCents < b.UnitPriceCents
 		}
@@ -715,13 +721,22 @@ func (e *Engine) plan(n *Negotiation) error {
 	if len(compliant) > 1 {
 		second := compliant[1]
 		saved := second.terms.UnitPriceCents - winner.terms.UnitPriceCents
-		runnerUpNote = fmt.Sprintf(
-			"Selected over %s at %s — saves %s · %d eligible offers",
-			second.persona.Name,
-			agentbazaar.FormatMoney(second.terms.UnitPriceCents),
-			agentbazaar.FormatMoney(saved),
-			len(compliant),
-		)
+		if saved < 0 {
+			runnerUpNote = fmt.Sprintf(
+				"Selected over %s at %s based on the buyer's term preferences · %d eligible offers",
+				second.persona.Name,
+				agentbazaar.FormatMoney(second.terms.UnitPriceCents),
+				len(compliant),
+			)
+		} else {
+			runnerUpNote = fmt.Sprintf(
+				"Selected over %s at %s — saves %s · %d eligible offers",
+				second.persona.Name,
+				agentbazaar.FormatMoney(second.terms.UnitPriceCents),
+				agentbazaar.FormatMoney(saved),
+				len(compliant),
+			)
+		}
 	}
 
 	steps = append(steps, Step{
