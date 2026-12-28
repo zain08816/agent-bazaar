@@ -2,7 +2,7 @@
 
 Agent Bazaar is an open-source toolkit for negotiating prices and terms between buyer and merchant agents. It includes a negotiation protocol, buyer and merchant agents, a merchant directory, a command-line interface, and a web app.
 
-A buyer agent receives a mandate specifying a product, a maximum price, and required terms such as a minimum warranty. It negotiates with several merchants, each with its own pricing policy, and selects the lowest-priced offer that satisfies the mandate. If the selected price exceeds the buyer's automatic approval threshold, the negotiation pauses for human approval. A successful negotiation ends with a deal record containing the agreed terms, signed by both parties.
+A buyer agent receives a mandate specifying a product, a maximum price, and required terms such as a minimum warranty. It negotiates with several merchants, each with its own pricing policy, and selects the lowest-priced offer that satisfies the mandate, or the offer that best matches the buyer's term preferences. If the selected price exceeds the buyer's automatic approval threshold, the negotiation pauses for human approval. A successful negotiation ends with a deal record containing the agreed terms, signed by both parties.
 
 > Agent Bazaar is experimental software. The protocol and APIs may change before a stable release.
 
@@ -52,7 +52,7 @@ Open http://127.0.0.1:8080/manage and sign in with the printed key. See [Running
 
 1. The buyer receives a mandate defining the acceptable product, price, and terms.
 2. The buyer discovers merchants and negotiates separately with each one. Merchants respond with quotes.
-3. The buyer selects the eligible offer with the lowest unit price, breaking ties by longer warranty and then faster shipping.
+3. The buyer selects the eligible offer with the lowest unit price, breaking ties by longer warranty and then faster shipping. With term preferences, the buyer ranks offers by price adjusted for the value of their terms.
 4. After any required approval, the buyer accepts the selected quote, withdraws from the other negotiations, and both parties sign a deal record.
 
 Independent agents communicate using the [Agent2Agent (A2A) protocol](https://a2a-protocol.org/) with a negotiation extension. The demo can also run all agents in one process.

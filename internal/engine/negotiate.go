@@ -46,6 +46,9 @@ func (e *Engine) collect(n *Negotiation, listings []market.Listing) []candidate 
 			limit <- struct{}{}
 			defer func() { <-limit }()
 			timeout := e.timeout * 4
+			if n.Mandate.Preferences != nil {
+				timeout += e.timeout
+			}
 			if e.Advisor != nil {
 				timeout += 30 * time.Second
 			}
@@ -143,7 +146,12 @@ func (e *Engine) negotiate(ctx context.Context, n *Negotiation, listing market.L
 	}
 
 	buyerTerms := offer
-	for round := 0; round < 4; round++ {
+	plan := newTermPlan(m, offer, ceiling)
+	rounds := 4
+	if plan != nil {
+		rounds = 5
+	}
+	for round := 0; round < rounds; round++ {
 		now := e.now()
 		act := agentbazaar.Act{
 			Kind: agentbazaar.ActOffer, ActID: "act_" + randomID(6), SessionID: sessionID,
@@ -160,6 +168,10 @@ func (e *Engine) negotiate(ctx context.Context, n *Negotiation, listing market.L
 			act.InReplyTo = s.LatestOfferActID
 			kind = StepCounteroffer
 			summary = fmt.Sprintf("Buyer counters %s at %s", listing.Name, agentbazaar.FormatMoney(terms.UnitPriceCents))
+			if plan != nil && termsOf(terms) != termsOf(*s.Transcript[len(s.Transcript)-1].Terms) {
+				summary += fmt.Sprintf(" with %d-month warranty, %d-day shipping, and %d-day returns",
+					deref(terms.WarrantyMonths), deref(terms.ShippingDays), deref(terms.ReturnsDays))
+			}
 		}
 		act.Stamp(now, agentbazaar.DefaultOfferTTL)
 		if err := s.ApplyAt(act, now); err != nil {
@@ -203,10 +215,14 @@ func (e *Engine) negotiate(ctx context.Context, n *Negotiation, listing market.L
 			r.candidate = &candidate{persona: listing, session: s, terms: quote, ok: true}
 			return r
 		}
-		if eligible && (quote.UnitPriceCents <= m.AutoApproveMaxCents || round >= 1) {
+		termNote, explore := "", false
+		if plan != nil && round < rounds-1 {
+			termNote, explore = plan.next(quote, eligible, rounds-1-round)
+		}
+		if eligible && !explore && (quote.UnitPriceCents <= m.AutoApproveMaxCents || round >= 1) {
 			return shortlist()
 		}
-		if !eligible && round > 0 {
+		if !eligible && !explore && round > 0 {
 			// Stop if the merchant repeated its previous quote.
 			previous := s.Transcript
 			for j := len(previous) - 2; j >= 0; j-- {
@@ -218,7 +234,7 @@ func (e *Engine) negotiate(ctx context.Context, n *Negotiation, listing market.L
 				}
 			}
 		}
-		if round == 3 {
+		if round == rounds-1 {
 			if eligible {
 				return shortlist()
 			}
@@ -237,7 +253,7 @@ func (e *Engine) negotiate(ctx context.Context, n *Negotiation, listing market.L
 			next = ceiling
 		}
 		if next >= quote.UnitPriceCents || next <= buyerTerms.UnitPriceCents {
-			if eligible {
+			if eligible && !explore {
 				return shortlist()
 			}
 			// Keep the previous buyer offer so the merchant can make further concessions.
@@ -246,12 +262,18 @@ func (e *Engine) negotiate(ctx context.Context, n *Negotiation, listing market.L
 		buyerTerms = quote
 		buyerTerms.UnitPriceCents = next
 		commentary = "Buyer proposes a lower price"
+		if plan != nil {
+			buyerTerms = plan.current.apply(buyerTerms)
+			if termNote != "" {
+				commentary = termNote
+			}
+		}
 		if e.Advisor != nil {
 			if suggestion, err := e.Advisor.Suggest(ctx, advisor.Input{Role: "buyer", Terms: buyerTerms}); err == nil {
 				if p := suggestion.UnitPriceCents; p != nil && *p >= 0 && *p <= ceiling && *p < quote.UnitPriceCents {
 					buyerTerms.UnitPriceCents = *p
 				}
-				if suggestion.Commentary != "" {
+				if suggestion.Commentary != "" && termNote == "" {
 					commentary = suggestion.Commentary
 				}
 			}

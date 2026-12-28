@@ -405,6 +405,27 @@ func normalizeMandate(m *agentbazaar.Mandate) error {
 	if m.MinWarrantyMonths < 0 || m.MinReturnsDays < 0 || (m.MaxShippingDays != nil && *m.MaxShippingDays < 0) {
 		return badRequest("Warranty, shipping, and return limits must not be negative")
 	}
+	if p := m.Preferences; p != nil {
+		for _, v := range []int{p.WarrantyMonthValueCents, p.ShippingDayValueCents, p.ReturnsDayValueCents} {
+			if v < 0 || v > 1_000_000_000 {
+				return badRequest("Term preference values are out of range")
+			}
+		}
+		for _, v := range []*int{p.PreferredWarrantyMonths, p.PreferredShippingDays, p.PreferredReturnsDays} {
+			if v != nil && (*v < 0 || *v > 100000) {
+				return badRequest("Preferred terms are out of range")
+			}
+		}
+		if v := p.PreferredWarrantyMonths; v != nil && *v < m.MinWarrantyMonths {
+			return badRequest("Preferred warranty is below the minimum warranty")
+		}
+		if v := p.PreferredShippingDays; v != nil && m.MaxShippingDays != nil && *v > *m.MaxShippingDays {
+			return badRequest("Preferred shipping time exceeds the maximum shipping time")
+		}
+		if v := p.PreferredReturnsDays; v != nil && *v < m.MinReturnsDays {
+			return badRequest("Preferred return period is below the minimum return period")
+		}
+	}
 	return nil
 }
 

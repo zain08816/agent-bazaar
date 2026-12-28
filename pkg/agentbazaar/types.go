@@ -83,21 +83,62 @@ type AgentIdentity struct {
 
 // Mandate is the hard/soft authority bound given to a buyer agent.
 type Mandate struct {
-	SKU                 string     `json:"sku"`
-	MaxUnitPriceCents   int        `json:"maxUnitPriceCents"`
-	AutoApproveMaxCents int        `json:"autoApproveMaxCents"`
-	Currency            string     `json:"currency"`
-	Quantity            int        `json:"quantity"`
-	MinWarrantyMonths   int        `json:"minWarrantyMonths"`
-	MaxShippingDays     *int       `json:"maxShippingDays,omitempty"`
-	ExpiresAt           *time.Time `json:"expiresAt,omitempty"`
-	AllowedAgentID      string     `json:"allowedAgentId,omitempty"`
-	Category            string     `json:"category,omitempty"`
-	MaxTotalCents       int        `json:"maxTotalCents,omitempty"`
-	MinReturnsDays      int        `json:"minReturnsDays,omitempty"`
-	OpeningPriceCents   int        `json:"openingPriceCents,omitempty"`
-	RequireApproval     bool       `json:"requireApproval,omitempty"`
-	AllowedMerchants    []string   `json:"allowedMerchants,omitempty"`
+	SKU                 string           `json:"sku"`
+	MaxUnitPriceCents   int              `json:"maxUnitPriceCents"`
+	AutoApproveMaxCents int              `json:"autoApproveMaxCents"`
+	Currency            string           `json:"currency"`
+	Quantity            int              `json:"quantity"`
+	MinWarrantyMonths   int              `json:"minWarrantyMonths"`
+	MaxShippingDays     *int             `json:"maxShippingDays,omitempty"`
+	ExpiresAt           *time.Time       `json:"expiresAt,omitempty"`
+	AllowedAgentID      string           `json:"allowedAgentId,omitempty"`
+	Category            string           `json:"category,omitempty"`
+	MaxTotalCents       int              `json:"maxTotalCents,omitempty"`
+	MinReturnsDays      int              `json:"minReturnsDays,omitempty"`
+	OpeningPriceCents   int              `json:"openingPriceCents,omitempty"`
+	RequireApproval     bool             `json:"requireApproval,omitempty"`
+	AllowedMerchants    []string         `json:"allowedMerchants,omitempty"`
+	Preferences         *TermPreferences `json:"preferences,omitempty"`
+}
+
+// TermPreferences describe how a buyer values terms beyond the mandate's limits.
+// Values are amounts per unit that the buyer considers each improvement worth.
+type TermPreferences struct {
+	WarrantyMonthValueCents int  `json:"warrantyMonthValueCents,omitempty"`
+	ShippingDayValueCents   int  `json:"shippingDayValueCents,omitempty"`
+	ReturnsDayValueCents    int  `json:"returnsDayValueCents,omitempty"`
+	PreferredWarrantyMonths *int `json:"preferredWarrantyMonths,omitempty"`
+	PreferredShippingDays   *int `json:"preferredShippingDays,omitempty"`
+	PreferredReturnsDays    *int `json:"preferredReturnsDays,omitempty"`
+}
+
+// EffectiveCost returns the unit price adjusted by the buyer's value of the terms.
+// A lower result is preferable. Without preferences it equals the unit price.
+func (m Mandate) EffectiveCost(t GoodsTerms) int {
+	p := m.Preferences
+	if p == nil {
+		return t.UnitPriceCents
+	}
+	value := func(v *int) int {
+		if v == nil {
+			return 0
+		}
+		return min(*v, 100000)
+	}
+	warranty := value(t.WarrantyMonths)
+	if p.PreferredWarrantyMonths != nil {
+		warranty = min(warranty, *p.PreferredWarrantyMonths)
+	}
+	returns := value(t.ReturnsDays)
+	if p.PreferredReturnsDays != nil {
+		returns = min(returns, *p.PreferredReturnsDays)
+	}
+	shipping := value(t.ShippingDays)
+	if p.PreferredShippingDays != nil {
+		shipping = max(shipping, *p.PreferredShippingDays)
+	}
+	return t.UnitPriceCents - warranty*p.WarrantyMonthValueCents -
+		returns*p.ReturnsDayValueCents + shipping*p.ShippingDayValueCents
 }
 
 // MerchantPolicy is a merchant's transparent pricing and term levers.

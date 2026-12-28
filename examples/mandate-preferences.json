@@ -1,0 +1,17 @@
+{
+  "sku": "WH-1000XM5",
+  "quantity": 1,
+  "maxUnitPriceCents": 9500,
+  "autoApproveMaxCents": 9000,
+  "currency": "USD",
+  "minWarrantyMonths": 12,
+  "maxShippingDays": 7,
+  "preferences": {
+    "warrantyMonthValueCents": 50,
+    "shippingDayValueCents": 100,
+    "returnsDayValueCents": 10,
+    "preferredWarrantyMonths": 24,
+    "preferredShippingDays": 2,
+    "preferredReturnsDays": 45
+  }
+}

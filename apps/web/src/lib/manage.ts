@@ -20,6 +20,10 @@ export type Product = {
   stock?: number;
   concessionCents?: number;
   volumeDiscounts?: VolumeDiscount[];
+  maxReturnsDays?: number;
+  warrantyMonthPriceCents?: number;
+  expediteDayPriceCents?: number;
+  returnsDayPriceCents?: number;
 };
 
 export type MerchantConfig = {

@@ -18,7 +18,7 @@ import {
   statusLabel,
 } from "../lib/manage";
 import type { DealEntry, Principal, SavedMandate } from "../lib/manage";
-import type { DealRecord, Mandate, Merchant, Negotiation } from "../lib/types";
+import type { DealRecord, Mandate, Merchant, Negotiation, TermPreferences } from "../lib/types";
 
 function isExpired(value?: string): boolean {
   return value ? new Date(value).getTime() < Date.now() : false;
@@ -30,6 +30,17 @@ function localDate(value?: string): string {
   if (Number.isNaN(d.getTime())) return "";
   const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 16);
+}
+
+function describePreferences(p: TermPreferences, currency: string): string {
+  const parts: string[] = [];
+  if (p.preferredWarrantyMonths !== undefined) parts.push(`${p.preferredWarrantyMonths}-month warranty`);
+  if (p.preferredShippingDays !== undefined) parts.push(`${p.preferredShippingDays}-day shipping`);
+  if (p.preferredReturnsDays !== undefined) parts.push(`${p.preferredReturnsDays}-day returns`);
+  if (p.warrantyMonthValueCents) parts.push(`${money(p.warrantyMonthValueCents, currency)} per warranty month`);
+  if (p.shippingDayValueCents) parts.push(`${money(p.shippingDayValueCents, currency)} per shipping day`);
+  if (p.returnsDayValueCents) parts.push(`${money(p.returnsDayValueCents, currency)} per return day`);
+  return parts.join(", ") || "None";
 }
 
 function MandateEditor({
@@ -76,6 +87,14 @@ function MandateEditor({
           original && localDate(original) === get("expires") ? original : new Date(get("expires")).toISOString();
       }
       if (m?.allowedAgentId) mandate.allowedAgentId = m.allowedAgentId;
+      const preferences: TermPreferences = {};
+      if (get("warrantyValue")) preferences.warrantyMonthValueCents = cents(get("warrantyValue"), "Warranty value");
+      if (get("shippingValue")) preferences.shippingDayValueCents = cents(get("shippingValue"), "Shipping value");
+      if (get("returnsValue")) preferences.returnsDayValueCents = cents(get("returnsValue"), "Return period value");
+      if (get("preferWarranty")) preferences.preferredWarrantyMonths = integer(get("preferWarranty"), "Preferred warranty");
+      if (get("preferShipping")) preferences.preferredShippingDays = integer(get("preferShipping"), "Preferred shipping time");
+      if (get("preferReturns")) preferences.preferredReturnsDays = integer(get("preferReturns"), "Preferred return period");
+      if (Object.keys(preferences).length > 0) mandate.preferences = preferences;
       const body = {
         ...(initial ? { id: initial.id } : {}),
         name: get("name"),
@@ -146,6 +165,51 @@ function MandateEditor({
           />
           <Field label="Expires at" name="expires" type="datetime-local" initial={localDate(m?.expiresAt)} />
         </div>
+        <details className="manage-details" open={Boolean(m?.preferences)}>
+          <summary>Term preferences</summary>
+          <p className="manage-muted">
+            Optional. Values are what each improvement is worth to you per unit. The buyer uses them to compare quotes
+            and to decide whether preferred terms are worth their cost.
+          </p>
+          <div className="manage-grid">
+            <Field
+              label="Value per warranty month"
+              name="warrantyValue"
+              initial={m?.preferences?.warrantyMonthValueCents ? decimal(m.preferences.warrantyMonthValueCents) : ""}
+            />
+            <Field
+              label="Value per day of faster shipping"
+              name="shippingValue"
+              initial={m?.preferences?.shippingDayValueCents ? decimal(m.preferences.shippingDayValueCents) : ""}
+            />
+            <Field
+              label="Value per return day"
+              name="returnsValue"
+              initial={m?.preferences?.returnsDayValueCents ? decimal(m.preferences.returnsDayValueCents) : ""}
+            />
+            <Field
+              label="Preferred warranty (months)"
+              name="preferWarranty"
+              type="number"
+              min={0}
+              initial={m?.preferences?.preferredWarrantyMonths}
+            />
+            <Field
+              label="Preferred shipping (days)"
+              name="preferShipping"
+              type="number"
+              min={0}
+              initial={m?.preferences?.preferredShippingDays}
+            />
+            <Field
+              label="Preferred return period (days)"
+              name="preferReturns"
+              type="number"
+              min={0}
+              initial={m?.preferences?.preferredReturnsDays}
+            />
+          </div>
+        </details>
         <label className="manage-check">
           <input type="checkbox" name="requireApproval" defaultChecked={m?.requireApproval ?? false} />
           Always ask for my approval before accepting a deal
@@ -268,6 +332,12 @@ export function ManageMandates({ principal }: { principal: Principal }) {
                           : "Automatic within limits"}
                     </dd>
                   </div>
+                  {m.preferences && (
+                    <div>
+                      <dt>Term preferences</dt>
+                      <dd>{describePreferences(m.preferences, m.currency)}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt>Expiration</dt>
                     <dd>{m.expiresAt ? `${expired ? "Expired " : ""}${new Date(m.expiresAt).toLocaleString()}` : "No expiration"}</dd>

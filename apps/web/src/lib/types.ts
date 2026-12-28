@@ -10,6 +10,15 @@ export type GoodsTerms = {
   returnsDays?: number;
 };
 
+export type TermPreferences = {
+  warrantyMonthValueCents?: number;
+  shippingDayValueCents?: number;
+  returnsDayValueCents?: number;
+  preferredWarrantyMonths?: number;
+  preferredShippingDays?: number;
+  preferredReturnsDays?: number;
+};
+
 export type Mandate = {
   sku: string;
   maxUnitPriceCents: number;
@@ -26,6 +35,7 @@ export type Mandate = {
   openingPriceCents?: number;
   requireApproval?: boolean;
   allowedMerchants?: string[];
+  preferences?: TermPreferences;
 };
 
 export type PolicyCheck = {

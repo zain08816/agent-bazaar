@@ -84,7 +84,7 @@ See the [goods terms schema](../schemas/negotiation/v1/goods-terms.schema.json) 
 
 A session starts in `active` and moves to `negotiating` after the opening offer. The recipient of an offer or counteroffer must respond, except that either party may withdraw. Each counteroffer increases the round by one.
 
-The default limit is 10 rounds; the Go engine creates sessions with a limit of 12 and allows up to four response iterations per merchant. An invalid act leaves the session unchanged.
+The default limit is 10 rounds; the Go engine creates sessions with a limit of 12 and allows up to four response iterations per merchant, or five when the mandate includes term preferences. An invalid act leaves the session unchanged.
 
 ## Buyer mandates
 
@@ -105,12 +105,30 @@ The default limit is 10 rounds; the Go engine creates sessions with a limit of 1
 | `openingPriceCents` | Optional opening unit price offered by the buyer |
 | `requireApproval` | If `true`, every deal requires human approval |
 | `allowedMerchants` | Optional list of merchant identifiers the buyer may negotiate with |
+| `preferences` | Optional [term preferences](#term-preferences) |
 
 The engine checks expiration and the buyer agent when creating a negotiation and again before accepting a quote. Human approval cannot override the mandate's hard limits.
 
+### Term preferences
+
+`preferences` lets a buyer weigh warranty, shipping, and returns against price. These values remain private to the buyer. See [`examples/mandate-preferences.json`](../examples/mandate-preferences.json).
+
+| Field | Description |
+| --- | --- |
+| `warrantyMonthValueCents` | Value per unit of one additional warranty month |
+| `shippingDayValueCents` | Value per unit of shipping one day sooner |
+| `returnsDayValueCents` | Value per unit of one additional return day |
+| `preferredWarrantyMonths` | Optional warranty the buyer would like |
+| `preferredShippingDays` | Optional shipping time the buyer would like |
+| `preferredReturnsDays` | Optional return period the buyer would like |
+
+The buyer ranks eligible quotes by unit price minus the value of their terms. When a preferred term is set, improvements beyond that term add no further value.
+
+After receiving an eligible quote, the buyer asks for its preferred terms. It keeps those terms if the resulting quote satisfies the mandate and is worth at least as much as the earlier quote. Otherwise it returns to the earlier terms. If no values are set, the buyer keeps any preferred terms that satisfy the mandate. If a quote remains above the buyer's limit, the buyer may offer to reduce terms it has not valued or preferred, within the mandate's limits, in exchange for a lower price.
+
 ## Merchant policies
 
-A merchant policy defines the product, currency, list price, minimum price, maximum warranty, and minimum shipping time. Each merchant also defines default warranty, shipping, and return terms. See [`internal/merchants/merchants.go`](../internal/merchants/merchants.go) for the sample policies and strategies.
+A merchant policy defines the product, currency, list price, minimum price, maximum warranty, and minimum shipping time. Each merchant also defines default warranty, shipping, and return terms. Products can also set a maximum return period and prices for additional warranty, faster shipping, and a longer return period. These prices raise both the quote and the minimum acceptable price for upgraded terms. Reduced terms can lower a quote by up to 10% of the list price, without going below the minimum price. See [merchant catalogs](deployment.md#merchant-catalogs) for the fields and [`internal/merchants/merchants.go`](../internal/merchants/merchants.go) for the sample policies and strategies.
 
 ## Deal records
 

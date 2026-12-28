@@ -34,7 +34,7 @@ flowchart LR
 1. The engine checks that the buyer agent is permitted by the mandate and that the mandate has not expired.
 2. The buyer finds merchants whose public catalogs contain the requested product and category.
 3. The buyer opens a separate session with each merchant and negotiates concurrently. Merchants return quotes without completing a deal.
-4. The buyer filters the quotes against its mandate and selects the lowest unit price. Ties favor a longer warranty, then faster shipping.
+4. The buyer filters the quotes against its mandate and selects the lowest unit price. Ties favor a longer warranty, then faster shipping. If the mandate includes term preferences, the buyer ranks quotes by price adjusted for the value of their terms.
 5. If the mandate requires approval or the selected price exceeds a positive `autoApproveMaxCents`, the negotiation waits for approval.
 6. The buyer rechecks the mandate and quote expiration, then accepts the selected quote. Both parties sign the deal record, and the buyer withdraws from the other sessions.
 

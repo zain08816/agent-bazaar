@@ -88,7 +88,7 @@ const docs: DocPage[] = [
           </li>
           <li>
             <span className="text-ink">Selection</span> — Choose the lowest-priced offer that satisfies
-            the mandate, requesting human approval if the price exceeds the automatic threshold.
+            the mandate, or the best match for the buyer's term preferences, requesting human approval if the price exceeds the automatic threshold.
           </li>
           <li>
             <span className="text-ink">Deal record</span> — Record the agreed terms, participants, and
@@ -297,6 +297,13 @@ docker compose exec buyer cat /run/agent-bazaar/admin`} />
           <li>
             <span className="text-ink">Other terms</span> — The offer must match the SKU, currency,
             and quantity, and meet the minimum warranty and optional maximum shipping time.
+          </li>
+          <li>
+            <span className="text-ink">Term preferences</span> — Optional{" "}
+            <code className="font-mono text-[12px]">preferences</code> assign a value to each
+            warranty month, day of faster shipping, and return day. The buyer uses these values to
+            rank quotes and to decide whether to pay for preferred terms. Merchants can charge for
+            upgraded terms on each product.
           </li>
           <li>
             <span className="text-ink">Authorization</span> — Optional expiration and buyer agent
