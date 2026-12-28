@@ -3,14 +3,19 @@
 package engine
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/zain08816/agent-bazaar/internal/advisor"
+	"github.com/zain08816/agent-bazaar/internal/market"
 	"github.com/zain08816/agent-bazaar/internal/merchants"
+	"github.com/zain08816/agent-bazaar/internal/store"
 	"github.com/zain08816/agent-bazaar/pkg/agentbazaar"
 )
 
@@ -22,6 +27,8 @@ const (
 	StepOffer            StepKind = "offer"
 	StepCounteroffer     StepKind = "counteroffer"
 	StepAccept           StepKind = "accept"
+	StepQuote            StepKind = "quote"
+	StepWithdraw         StepKind = "withdraw"
 	StepReject           StepKind = "reject"
 	StepPolicyCheck      StepKind = "policy_check"
 	StepApprovalRequired StepKind = "approval_required"
@@ -79,6 +86,9 @@ type Negotiation struct {
 	Deal             *agentbazaar.DealRecord                    `json:"deal,omitempty"`
 	Error            *agentbazaar.APIError                      `json:"error,omitempty"`
 	PlainEnglish     string                                     `json:"plainEnglish,omitempty"`
+	Peers            map[string]*Peer                           `json:"-"`
+	candidates       []string
+	requestHash      string
 }
 
 // PublicView returns a copy safe for JSON responses (unrevealed steps redacted).
@@ -104,6 +114,12 @@ func (n *Negotiation) PublicView() Negotiation {
 	if !revealedKinds[StepDone] && !revealedKinds[StepError] && !revealedKinds[StepDeclined] {
 		out.PlainEnglish = ""
 	}
+	if n.Cursor < len(n.Steps) {
+		out.Sessions = nil
+		if !revealedKinds[StepError] {
+			out.Error = nil
+		}
+	}
 	return out
 }
 
@@ -114,58 +130,67 @@ type CreateRequest struct {
 	BuyerAgentID   string               `json:"buyerAgentId,omitempty"`
 	IdempotencyKey string               `json:"idempotencyKey,omitempty"`
 	AutoRun        bool                 `json:"autoRun,omitempty"`
+	MandateID      string               `json:"mandateId,omitempty"`
 }
 
-// Engine owns in-memory negotiations.
+// Engine owns buyer negotiations and locally hosted merchants.
 type Engine struct {
 	mu           sync.RWMutex
+	localMu      sync.RWMutex
+	createMu     sync.Mutex
 	negotiations map[string]*Negotiation
 	idempotency  map[string]string // key -> negotiation id
 	now          func() time.Time
-	personas     []merchants.Persona
+	db           store.Store
+	keys         *market.Keyring
+	local        map[string]*market.Merchant
+	mandates     map[string]SavedMandate
+	Directory    *market.Directory
+	DirectoryURL string
+	Client       *market.Client
+	Advisor      advisor.Advisor
+	timeout      time.Duration
 }
 
 // New creates an Engine with default merchants.
 func New() *Engine {
-	return &Engine{
-		negotiations: make(map[string]*Negotiation),
-		idempotency:  make(map[string]string),
-		now:          func() time.Time { return time.Now().UTC() },
-		personas:     merchants.Default(),
+	e, err := Open(Options{})
+	if err != nil {
+		panic(err)
 	}
+	return e
 }
 
 // Create starts a negotiation and precomputes the full step plan.
 func (e *Engine) Create(req CreateRequest) (*Negotiation, error) {
+	e.createMu.Lock()
+	defer e.createMu.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	now := e.now()
-
-	if req.IdempotencyKey != "" {
-		if existingID, ok := e.idempotency[req.IdempotencyKey]; ok {
-			existing := e.negotiations[existingID]
-			if existing == nil {
-				return nil, &agentbazaar.APIError{Code: agentbazaar.ErrNotFound, Message: "Idempotent negotiation missing"}
-			}
-			// Conflict if mandate materially differs.
-			if req.Mandate != nil && existing.Mandate.MaxUnitPriceCents != req.Mandate.MaxUnitPriceCents {
-				return nil, &agentbazaar.APIError{
-					Code:    agentbazaar.ErrIdempotencyConflict,
-					Message: "Idempotency key reused with a different mandate",
-					Details: map[string]any{"negotiationId": existingID},
-				}
-			}
-			cp := existing.PublicView()
-			return &cp, nil
-		}
+	requestHash, err := agentbazaar.HashCanonical(req)
+	if err != nil {
+		return nil, err
 	}
 
 	var mandate agentbazaar.Mandate
 	buyerID := req.BuyerAgentID
 	var scenarioID ScenarioID
 
-	if req.ScenarioID != "" {
+	if req.MandateID != "" {
+		saved, ok := e.mandates[req.MandateID]
+		if !ok {
+			return nil, &agentbazaar.APIError{Code: agentbazaar.ErrNotFound, Message: "Saved mandate not found"}
+		}
+		if req.ScenarioID != "" || req.Mandate != nil {
+			return nil, badRequest("mandateId cannot be combined with scenarioId or mandate")
+		}
+		mandate = store.Clone(saved.Mandate)
+		if buyerID == "" {
+			buyerID = saved.BuyerAgentID
+		}
+	} else if req.ScenarioID != "" {
 		sc, ok := ScenarioByID(req.ScenarioID, now)
 		if !ok {
 			return nil, &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: "Unknown scenario: " + string(req.ScenarioID)}
@@ -192,14 +217,29 @@ func (e *Engine) Create(req CreateRequest) (*Negotiation, error) {
 	if buyerID == "" {
 		buyerID = "buyer-demo-001"
 	}
-	if mandate.Currency == "" {
-		mandate.Currency = "USD"
-	}
-	if mandate.Quantity <= 0 {
-		mandate.Quantity = 1
-	}
-	if mandate.SKU == "" {
+	if mandate.SKU == "" && scenarioID != "" {
 		mandate.SKU = merchants.DefaultSKU
+	}
+
+	if req.IdempotencyKey != "" {
+		if existingID, ok := e.idempotency[idempotencyID(buyerID, req.IdempotencyKey)]; ok {
+			existing := e.negotiations[existingID]
+			if existing == nil {
+				return nil, &agentbazaar.APIError{Code: agentbazaar.ErrNotFound, Message: "Idempotent negotiation missing"}
+			}
+			if existing.requestHash != requestHash {
+				return nil, &agentbazaar.APIError{
+					Code:    agentbazaar.ErrIdempotencyConflict,
+					Message: "Idempotency key reused with a different request",
+					Details: map[string]any{"negotiationId": existingID},
+				}
+			}
+			cp := view(existing)
+			return &cp, nil
+		}
+	}
+	if err := normalizeMandate(&mandate); err != nil {
+		return nil, err
 	}
 
 	id := "neg_" + randomID(8)
@@ -214,19 +254,19 @@ func (e *Engine) Create(req CreateRequest) (*Negotiation, error) {
 		IdempotencyKey: req.IdempotencyKey,
 		CreatedAt:      now,
 		UpdatedAt:      now,
-		Steps:          nil,
-		Cursor:         0,
 		Sessions:       map[string]*agentbazaar.NegotiationSession{},
+		Peers:          map[string]*Peer{},
+		requestHash:    requestHash,
 	}
 
-	if err := e.plan(n); err != nil {
-		return nil, err
+	// The new negotiation is not visible until planning finishes.
+	// Release the engine lock so other requests can read existing negotiations.
+	e.mu.Unlock()
+	planErr := e.plan(n)
+	e.mu.Lock()
+	if planErr != nil {
+		return nil, planErr
 	}
-
-	if req.IdempotencyKey != "" {
-		e.idempotency[req.IdempotencyKey] = id
-	}
-	e.negotiations[id] = n
 
 	if req.AutoRun {
 		n.Cursor = len(n.Steps)
@@ -235,8 +275,15 @@ func (e *Engine) Create(req CreateRequest) (*Negotiation, error) {
 		n.Cursor = 1
 	}
 	e.syncStatus(n)
+	if err := e.save(n); err != nil {
+		return nil, err
+	}
+	if req.IdempotencyKey != "" {
+		e.idempotency[idempotencyID(buyerID, req.IdempotencyKey)] = id
+	}
+	e.negotiations[id] = n
 
-	cp := n.PublicView()
+	cp := view(n)
 	return &cp, nil
 }
 
@@ -272,6 +319,21 @@ func mergeMandate(base, over agentbazaar.Mandate) agentbazaar.Mandate {
 	if over.Category != "" {
 		out.Category = over.Category
 	}
+	if over.MaxTotalCents > 0 {
+		out.MaxTotalCents = over.MaxTotalCents
+	}
+	if over.MinReturnsDays > 0 {
+		out.MinReturnsDays = over.MinReturnsDays
+	}
+	if over.OpeningPriceCents > 0 {
+		out.OpeningPriceCents = over.OpeningPriceCents
+	}
+	if over.RequireApproval {
+		out.RequireApproval = true
+	}
+	if over.AllowedMerchants != nil {
+		out.AllowedMerchants = over.AllowedMerchants
+	}
 	return out
 }
 
@@ -283,7 +345,7 @@ func (e *Engine) Get(id string) (*Negotiation, error) {
 	if !ok {
 		return nil, &agentbazaar.APIError{Code: agentbazaar.ErrNotFound, Message: "Negotiation not found"}
 	}
-	cp := n.PublicView()
+	cp := view(n)
 	return &cp, nil
 }
 
@@ -304,7 +366,10 @@ func (e *Engine) Step(id string) (*Negotiation, error) {
 	n.Cursor++
 	n.UpdatedAt = e.now()
 	e.syncStatus(n)
-	cp := n.PublicView()
+	if err := e.save(n); err != nil {
+		return nil, err
+	}
+	cp := view(n)
 	return &cp, nil
 }
 
@@ -324,7 +389,10 @@ func (e *Engine) RunToPause(id string) (*Negotiation, error) {
 		}
 	}
 	n.UpdatedAt = e.now()
-	cp := n.PublicView()
+	if err := e.save(n); err != nil {
+		return nil, err
+	}
+	cp := view(n)
 	return &cp, nil
 }
 
@@ -340,6 +408,12 @@ func (e *Engine) Approve(id string) (*Negotiation, error) {
 		return nil, &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: "Negotiation is not awaiting approval"}
 	}
 	now := e.now()
+	if err := e.checkFinal(n, now); err != nil {
+		return nil, err
+	}
+	previousSteps := append([]Step(nil), n.Steps...)
+	previousWinner := n.WinnerMerchantID
+	previousTerms := n.WinnerTerms
 	n.Steps = append(n.Steps, Step{
 		Index:   len(n.Steps),
 		Kind:    StepApproved,
@@ -347,15 +421,23 @@ func (e *Engine) Approve(id string) (*Negotiation, error) {
 		Detail:  "Approval recorded. Creating the deal record.",
 	})
 	n.Cursor = len(n.Steps)
-	if err := e.appendDealSteps(n); err != nil {
-		return nil, err
+	if err := e.finalize(n, now); err != nil {
+		n.Steps = previousSteps
+		n.Cursor = len(previousSteps)
+		n.WinnerMerchantID = previousWinner
+		n.WinnerTerms = previousTerms
+		var apiErr *agentbazaar.APIError
+		if errors.As(err, &apiErr) {
+			return nil, apiErr
+		}
+		return nil, &agentbazaar.APIError{Code: "MERCHANT_UNAVAILABLE", Message: err.Error()}
 	}
 	n.Status = StatusCompleted
 	n.UpdatedAt = now
 	n.PlainEnglish = fmt.Sprintf(
 		"You approved %s from %s. Deal record %s created.",
 		agentbazaar.FormatMoney(n.WinnerTerms.UnitPriceCents),
-		merchantName(e.personas, n.WinnerMerchantID),
+		e.name(n, n.WinnerMerchantID),
 		shortHash(n.Deal.RecordHash),
 	)
 	n.Steps = append(n.Steps, Step{
@@ -365,7 +447,10 @@ func (e *Engine) Approve(id string) (*Negotiation, error) {
 		Detail:  n.PlainEnglish,
 	})
 	n.Cursor = len(n.Steps)
-	cp := n.PublicView()
+	if err := e.save(n); err != nil {
+		return nil, err
+	}
+	cp := view(n)
 	return &cp, nil
 }
 
@@ -380,6 +465,11 @@ func (e *Engine) Decline(id string) (*Negotiation, error) {
 	if n.Status != StatusApprovalRequired {
 		return nil, &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: "Negotiation is not awaiting approval"}
 	}
+	closing, err := e.closeSessions(n, "", e.now())
+	if err != nil {
+		return nil, err
+	}
+	n.Steps = append(n.Steps, closing...)
 	n.Status = StatusDeclined
 	n.Error = &agentbazaar.APIError{Code: agentbazaar.ErrDeclined, Message: "Buyer declined the deal"}
 	n.PlainEnglish = "You declined the deal. No deal record was created."
@@ -395,9 +485,13 @@ func (e *Engine) Decline(id string) (*Negotiation, error) {
 		Summary: "Done",
 		Detail:  n.PlainEnglish,
 	})
+	reindex(n)
 	n.Cursor = len(n.Steps)
 	n.UpdatedAt = e.now()
-	cp := n.PublicView()
+	if err := e.save(n); err != nil {
+		return nil, err
+	}
+	cp := view(n)
 	return &cp, nil
 }
 
@@ -508,327 +602,15 @@ func (e *Engine) plan(n *Negotiation) error {
 		return nil
 	}
 
-	type candidate struct {
-		persona merchants.Persona
-		session *agentbazaar.NegotiationSession
-		terms   agentbazaar.GoodsTerms
-		ok      bool
-	}
-	var candidates []candidate
-
-	openingPrice := n.Mandate.AutoApproveMaxCents
-	if openingPrice <= 0 || openingPrice > n.Mandate.MaxUnitPriceCents {
-		openingPrice = n.Mandate.MaxUnitPriceCents - 200
-		if openingPrice < 0 {
-			openingPrice = n.Mandate.MaxUnitPriceCents
-		}
-	}
-	// Aim a bit under soft cap when possible so merchants have room to counter.
-	if openingPrice > 7200 {
-		openingPrice = 7200
-	}
-
-	for _, persona := range e.personas {
-		// Skip merchants whose floor already exceeds the hard mandate max.
-		if persona.Policy.FloorUnitPriceCents > n.Mandate.MaxUnitPriceCents {
-			steps = append(steps, Step{
-				Index:        len(steps),
-				Kind:         StepReject,
-				MerchantID:   persona.AgentID,
-				MerchantName: persona.Name,
-				Summary:      persona.Name + " skipped — floor above hard max",
-				Detail: fmt.Sprintf(
-					"Merchant floor %s exceeds mandate max %s.",
-					agentbazaar.FormatMoney(persona.Policy.FloorUnitPriceCents),
-					agentbazaar.FormatMoney(n.Mandate.MaxUnitPriceCents),
-				),
-				Error: &agentbazaar.APIError{
-					Code:    agentbazaar.ErrMandateExceeded,
-					Message: "Merchant floor exceeds mandate max",
-					Details: map[string]any{
-						"floorUnitPriceCents": persona.Policy.FloorUnitPriceCents,
-						"maxUnitPriceCents":   n.Mandate.MaxUnitPriceCents,
-					},
-				},
-			})
-			continue
-		}
-
-		sessionID := "sess_" + persona.AgentID + "_" + randomID(4)
-		session := agentbazaar.NewSession(sessionID, n.BuyerAgentID, persona.AgentID, agentbazaar.PartyBuyer, 12)
-		n.Sessions[persona.AgentID] = session
-
-		w := n.Mandate.MinWarrantyMonths
-		if w < persona.Policy.DefaultWarrantyMonths {
-			w = persona.Policy.DefaultWarrantyMonths
-		}
-		ship := persona.Policy.DefaultShippingDays
-		if n.Mandate.MaxShippingDays != nil && ship > *n.Mandate.MaxShippingDays {
-			ship = *n.Mandate.MaxShippingDays
-		}
-		buyerOffer := agentbazaar.GoodsTerms{
-			DealType:       "goods",
-			SKU:            n.Mandate.SKU,
-			Title:          persona.Policy.Title,
-			Quantity:       n.Mandate.Quantity,
-			UnitPriceCents: openingPrice,
-			Currency:       n.Mandate.Currency,
-			WarrantyMonths: &w,
-			ShippingDays:   &ship,
-			ReturnsDays:    agentbazaar.IntPtr(persona.Policy.DefaultReturnsDays),
-		}
-
-		offerAct := agentbazaar.Act{
-			Kind:      agentbazaar.ActOffer,
-			ActID:     "act_" + randomID(6),
-			SessionID: sessionID,
-			Round:     1,
-			Sequence:  1,
-			Sender:    agentbazaar.PartyBuyer,
-			Terms:     &buyerOffer,
-			Commentary: fmt.Sprintf(
-				"Opening bid vs list %s / floor %s · warranty ≥ %d mo · ship ≤ %d d",
-				agentbazaar.FormatMoney(persona.Policy.ListUnitPriceCents),
-				agentbazaar.FormatMoney(persona.Policy.FloorUnitPriceCents),
-				deref(buyerOffer.WarrantyMonths),
-				deref(buyerOffer.ShippingDays),
-			),
-		}
-		if err := session.Apply(offerAct); err != nil {
-			return err
-		}
+	listings, discoveryErr := e.listings(context.Background(), n.Mandate.SKU)
+	if discoveryErr != nil {
 		steps = append(steps, Step{
-			Index:        len(steps),
-			Kind:         StepOffer,
-			MerchantID:   persona.AgentID,
-			MerchantName: persona.Name,
-			Summary:      fmt.Sprintf("Offered %s to %s", agentbazaar.FormatMoney(openingPrice), persona.Name),
-			Detail:       offerAct.Commentary,
-			Act:          &offerAct,
-			Terms:        &buyerOffer,
+			Kind: StepPolicyCheck, Summary: "Directory unavailable", Detail: discoveryErr.Error(),
 		})
-
-		// Merchant responds with up to a few counters.
-		finalTerms := buyerOffer
-		reachedDeal := false
-		for round := 0; round < 4; round++ {
-			counter, err := merchants.CounterTerms(persona, finalTerms)
-			if err != nil {
-				apiErr, ok := err.(*agentbazaar.APIError)
-				if !ok {
-					apiErr = &agentbazaar.APIError{Code: agentbazaar.ErrPolicyViolation, Message: err.Error()}
-				}
-				steps = append(steps, Step{
-					Index:        len(steps),
-					Kind:         StepReject,
-					MerchantID:   persona.AgentID,
-					MerchantName: persona.Name,
-					Summary:      persona.Name + " rejected (policy)",
-					Detail:       apiErr.Message,
-					Error:        apiErr,
-				})
-				break
-			}
-			if counter == nil {
-				// Merchant accepts buyer terms; add the offer to the shortlist.
-				replyTo := session.LatestOfferActID
-				accept := agentbazaar.Act{
-					Kind:       agentbazaar.ActAccept,
-					ActID:      "act_" + randomID(6),
-					SessionID:  sessionID,
-					Round:      session.Round,
-					Sequence:   session.Sequence + 1,
-					Sender:     agentbazaar.PartyMerchant,
-					InReplyTo:  replyTo,
-					Commentary: "Merchant accepted the buyer's terms",
-				}
-				if err := session.Apply(accept); err != nil {
-					return err
-				}
-				steps = append(steps, Step{
-					Index:        len(steps),
-					Kind:         StepAccept,
-					MerchantID:   persona.AgentID,
-					MerchantName: persona.Name,
-					Summary:      fmt.Sprintf("Shortlist quote from %s", persona.Name),
-					Detail: fmt.Sprintf(
-						"Binding candidate · %s · warranty %d mo · ship %d d · floor %s — awaiting winner selection",
-						agentbazaar.FormatMoney(finalTerms.UnitPriceCents),
-						deref(finalTerms.WarrantyMonths),
-						deref(finalTerms.ShippingDays),
-						agentbazaar.FormatMoney(persona.Policy.FloorUnitPriceCents),
-					),
-					Act:   &accept,
-					Terms: &finalTerms,
-				})
-				reachedDeal = true
-				break
-			}
-
-			replyTo := session.LatestOfferActID
-			cAct := agentbazaar.Act{
-				Kind:      agentbazaar.ActCounteroffer,
-				ActID:     "act_" + randomID(6),
-				SessionID: sessionID,
-				Round:     session.Round + 1,
-				Sequence:  session.Sequence + 1,
-				Sender:    agentbazaar.PartyMerchant,
-				InReplyTo: replyTo,
-				Terms:     counter,
-				Commentary: fmt.Sprintf(
-					"List %s → counter %s (floor %s) · warranty %d mo · ship %d d",
-					agentbazaar.FormatMoney(persona.Policy.ListUnitPriceCents),
-					agentbazaar.FormatMoney(counter.UnitPriceCents),
-					agentbazaar.FormatMoney(persona.Policy.FloorUnitPriceCents),
-					deref(counter.WarrantyMonths),
-					deref(counter.ShippingDays),
-				),
-			}
-			if err := session.Apply(cAct); err != nil {
-				return err
-			}
-			steps = append(steps, Step{
-				Index:        len(steps),
-				Kind:         StepCounteroffer,
-				MerchantID:   persona.AgentID,
-				MerchantName: persona.Name,
-				Summary:      fmt.Sprintf("%s counters at %s", persona.Name, agentbazaar.FormatMoney(counter.UnitPriceCents)),
-				Detail:       cAct.Commentary,
-				Act:          &cAct,
-				Terms:        counter,
-			})
-
-			// Buyer considers counter: accept if within mandate hard cap and attractive enough.
-			okMandate := n.Mandate.Allows(*counter, now, n.BuyerAgentID)
-			if okMandate && counter.UnitPriceCents <= n.Mandate.MaxUnitPriceCents {
-				// Accept if within soft cap, or if close enough to floor+concession,
-				// or if we've already exchanged a couple of rounds (settle).
-				comfort := persona.Policy.FloorUnitPriceCents + persona.ConcessionCents
-				if counter.UnitPriceCents <= n.Mandate.AutoApproveMaxCents ||
-					counter.UnitPriceCents <= comfort+150 ||
-					round >= 1 {
-					replyTo2 := session.LatestOfferActID
-					accept := agentbazaar.Act{
-						Kind:       agentbazaar.ActAccept,
-						ActID:      "act_" + randomID(6),
-						SessionID:  sessionID,
-						Round:      session.Round,
-						Sequence:   session.Sequence + 1,
-						Sender:     agentbazaar.PartyBuyer,
-						InReplyTo:  replyTo2,
-						Commentary: "Buyer accepted the merchant's terms",
-					}
-					if err := session.Apply(accept); err != nil {
-						return err
-					}
-					finalTerms = *counter
-					steps = append(steps, Step{
-						Index:        len(steps),
-						Kind:         StepAccept,
-						MerchantID:   persona.AgentID,
-						MerchantName: persona.Name,
-						Summary:      fmt.Sprintf("Shortlist quote from %s", persona.Name),
-						Detail: fmt.Sprintf(
-							"Candidate offer · %s · warranty %d mo · ship %d d",
-							agentbazaar.FormatMoney(finalTerms.UnitPriceCents),
-							deref(finalTerms.WarrantyMonths),
-							deref(finalTerms.ShippingDays),
-						),
-						Act:   &accept,
-						Terms: &finalTerms,
-					})
-					reachedDeal = true
-					break
-				}
-			}
-
-			// Buyer counters lower toward soft cap / floor.
-			nextPrice := (counter.UnitPriceCents + openingPrice) / 2
-			if nextPrice > n.Mandate.MaxUnitPriceCents {
-				nextPrice = n.Mandate.MaxUnitPriceCents
-			}
-			if nextPrice < persona.Policy.FloorUnitPriceCents {
-				nextPrice = persona.Policy.FloorUnitPriceCents
-			}
-			if nextPrice >= counter.UnitPriceCents || counter.UnitPriceCents > n.Mandate.MaxUnitPriceCents {
-				// Cannot improve, or merchant is still above hard max — walk away.
-				replyTo2 := session.LatestOfferActID
-				rej := agentbazaar.Act{
-					Kind:       agentbazaar.ActReject,
-					ActID:      "act_" + randomID(6),
-					SessionID:  sessionID,
-					Round:      session.Round,
-					Sequence:   session.Sequence + 1,
-					Sender:     agentbazaar.PartyBuyer,
-					InReplyTo:  replyTo2,
-					Commentary: "Buyer walks away — terms not improving within mandate",
-				}
-				_ = session.Apply(rej)
-				steps = append(steps, Step{
-					Index:        len(steps),
-					Kind:         StepReject,
-					MerchantID:   persona.AgentID,
-					MerchantName: persona.Name,
-					Summary:      "Buyer rejects " + persona.Name,
-					Detail:       rej.Commentary,
-					Act:          &rej,
-				})
-				break
-			}
-			bw := counter.WarrantyMonths
-			bs := counter.ShippingDays
-			buyerCounter := agentbazaar.GoodsTerms{
-				DealType:       "goods",
-				SKU:            n.Mandate.SKU,
-				Title:          persona.Policy.Title,
-				Quantity:       n.Mandate.Quantity,
-				UnitPriceCents: nextPrice,
-				Currency:       n.Mandate.Currency,
-				WarrantyMonths: bw,
-				ShippingDays:   bs,
-				ReturnsDays:    counter.ReturnsDays,
-			}
-			replyTo2 := session.LatestOfferActID
-			bAct := agentbazaar.Act{
-				Kind:      agentbazaar.ActCounteroffer,
-				ActID:     "act_" + randomID(6),
-				SessionID: sessionID,
-				Round:     session.Round + 1,
-				Sequence:  session.Sequence + 1,
-				Sender:    agentbazaar.PartyBuyer,
-				InReplyTo: replyTo2,
-				Terms:     &buyerCounter,
-				Commentary: fmt.Sprintf(
-					"Pushing toward soft cap %s / floor %s",
-					agentbazaar.FormatMoney(n.Mandate.AutoApproveMaxCents),
-					agentbazaar.FormatMoney(persona.Policy.FloorUnitPriceCents),
-				),
-			}
-			if err := session.Apply(bAct); err != nil {
-				return err
-			}
-			steps = append(steps, Step{
-				Index:        len(steps),
-				Kind:         StepCounteroffer,
-				MerchantID:   persona.AgentID,
-				MerchantName: persona.Name,
-				Summary:      fmt.Sprintf("Buyer counters %s at %s", persona.Name, agentbazaar.FormatMoney(nextPrice)),
-				Detail:       bAct.Commentary,
-				Act:          &bAct,
-				Terms:        &buyerCounter,
-			})
-			finalTerms = buyerCounter
-		}
-
-		if reachedDeal && session.AcceptedTerms != nil {
-			candidates = append(candidates, candidate{
-				persona: persona,
-				session: session,
-				terms:   *session.AcceptedTerms,
-				ok:      true,
-			})
-		}
 	}
+	n.Steps = steps
+	candidates := e.collect(n, listings)
+	steps = n.Steps
 
 	// Select winner among mandate-compliant deals.
 	var compliant []candidate
@@ -847,7 +629,25 @@ func (e *Engine) plan(n *Negotiation) error {
 			})
 			probe = candidates[0].terms
 		} else {
-			probe = e.personas[0].Policy.ListTerms(n.Mandate.Quantity)
+			found := false
+			for _, listing := range listings {
+				if session := n.Sessions[listing.AgentID]; session != nil {
+					for _, act := range session.Transcript {
+						if act.Sender == agentbazaar.PartyMerchant && act.Terms != nil {
+							if !found || act.Terms.UnitPriceCents < probe.UnitPriceCents {
+								probe = *act.Terms
+								found = true
+							}
+						}
+					}
+				}
+			}
+			if !found {
+				probe = agentbazaar.GoodsTerms{
+					DealType: "goods", SKU: n.Mandate.SKU, Quantity: n.Mandate.Quantity,
+					Currency: n.Mandate.Currency,
+				}
+			}
 		}
 		ok, checks := agentbazaar.EvaluateMandate(n.Mandate, probe, now, n.BuyerAgentID)
 		_ = ok
@@ -857,7 +657,7 @@ func (e *Engine) plan(n *Negotiation) error {
 			Details: map[string]any{"checks": checks},
 		}
 		n.Error = err
-		n.PlainEnglish = "Declined: every merchant deal broke a hard mandate limit (price, warranty, or shipping)."
+		n.PlainEnglish = "No merchant offered terms that satisfy the buyer mandate."
 		steps = append(steps, Step{
 			Index:   len(steps),
 			Kind:    StepPolicyCheck,
@@ -874,6 +674,12 @@ func (e *Engine) plan(n *Negotiation) error {
 			Error:   err,
 			Checks:  checks,
 		}, Step{Index: len(steps) + 2, Kind: StepDone, Summary: "Done", Detail: n.PlainEnglish})
+		closing, closeErr := e.closeSessions(n, "", now)
+		if closeErr != nil {
+			return closeErr
+		}
+		tail := append([]Step(nil), steps[len(steps)-2:]...)
+		steps = append(append(steps[:len(steps)-2], closing...), tail...)
 		// Fix indices
 		for i := range steps {
 			steps[i].Index = i
@@ -894,6 +700,9 @@ func (e *Engine) plan(n *Negotiation) error {
 		return deref(a.ShippingDays) < deref(b.ShippingDays)
 	})
 	winner := compliant[0]
+	for _, c := range compliant {
+		n.candidates = append(n.candidates, c.persona.AgentID)
+	}
 	n.WinnerMerchantID = winner.persona.AgentID
 	termsCopy := winner.terms
 	n.WinnerTerms = &termsCopy
@@ -993,8 +802,19 @@ func (e *Engine) plan(n *Negotiation) error {
 
 	// Append the deal record for an automatically approved negotiation.
 	n.Steps = steps
-	if err := e.appendDealSteps(n); err != nil {
-		return err
+	if err := e.finalize(n, e.now()); err != nil {
+		n.Error = &agentbazaar.APIError{Code: "MERCHANT_UNAVAILABLE", Message: err.Error()}
+		n.PlainEnglish = "The selected merchant could not complete the deal."
+		closing, closeErr := e.closeSessions(n, "", e.now())
+		if closeErr != nil {
+			return closeErr
+		}
+		n.Steps = append(n.Steps, closing...)
+		n.Steps = append(n.Steps,
+			Step{Kind: StepError, Summary: "Deal not completed", Detail: err.Error(), Error: n.Error},
+			Step{Kind: StepDone, Summary: "Done", Detail: n.PlainEnglish})
+		reindex(n)
+		return nil
 	}
 	n.PlainEnglish = fmt.Sprintf(
 		"Agreed on %s with %s. Deal record %s created.",
@@ -1014,29 +834,10 @@ func (e *Engine) plan(n *Negotiation) error {
 	return nil
 }
 
-func (e *Engine) appendDealSteps(n *Negotiation) error {
-	if n.WinnerTerms == nil || n.WinnerMerchantID == "" {
-		return &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: "No winning deal"}
+func reindex(n *Negotiation) {
+	for i := range n.Steps {
+		n.Steps[i].Index = i
 	}
-	session := n.Sessions[n.WinnerMerchantID]
-	if session == nil || session.AcceptedTerms == nil {
-		return &agentbazaar.APIError{Code: agentbazaar.ErrInvalidRequest, Message: "Winning session incomplete"}
-	}
-	deal, err := agentbazaar.BuildDealRecord(session, n.ContextID)
-	if err != nil {
-		return err
-	}
-	n.Deal = deal
-	n.Steps = append(n.Steps, Step{
-		Index:        len(n.Steps),
-		Kind:         StepDeal,
-		MerchantID:   n.WinnerMerchantID,
-		MerchantName: merchantName(e.personas, n.WinnerMerchantID),
-		Summary:      "Deal record created",
-		Detail:       "SHA-256 hash of the agreed terms, participants, and negotiation transcript.",
-		Payload:      map[string]any{"deal": deal},
-	})
-	return nil
 }
 
 func policyDetail(ok bool, m agentbazaar.Mandate, terms agentbazaar.GoodsTerms) string {
@@ -1056,15 +857,6 @@ func policyDetail(ok bool, m agentbazaar.Mandate, terms agentbazaar.GoodsTerms) 
 		)
 	}
 	return "One or more hard mandate rules failed."
-}
-
-func merchantName(personas []merchants.Persona, id string) string {
-	for _, p := range personas {
-		if p.AgentID == id {
-			return p.Name
-		}
-	}
-	return id
 }
 
 func deref(p *int) int {

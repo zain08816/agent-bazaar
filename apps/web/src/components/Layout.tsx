@@ -4,6 +4,7 @@ import { ServerBanner } from "./ServerBanner";
 const nav = [
   { to: "/", label: "Overview", end: true },
   { to: "/demo", label: "Live Demo" },
+  { to: "/manage", label: "Manage" },
   { to: "/docs", label: "Docs" },
   { to: "/api", label: "API Reference" },
 ];

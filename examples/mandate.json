@@ -1,0 +1,9 @@
+{
+  "sku": "BOOK-GO",
+  "quantity": 2,
+  "maxUnitPriceCents": 4000,
+  "autoApproveMaxCents": 3500,
+  "currency": "USD",
+  "minWarrantyMonths": 0,
+  "maxShippingDays": 7
+}

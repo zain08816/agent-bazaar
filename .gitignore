@@ -21,3 +21,10 @@ apps/web/dist/
 /agent-bazaar
 /bin/
 *.exe
+
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3

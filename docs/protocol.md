@@ -2,49 +2,56 @@
 
 Agent Bazaar defines a JSON-based protocol for bilateral negotiation over goods. Each session is between one buyer and one merchant. Sessions belonging to the same shopping trip share a `contextId`.
 
-This document describes the Go implementation. The [Python protocol documentation](python/protocol.md) describes the original Python message format.
+Go and Python use the same versioned message format, defined by the [JSON Schema files](../schemas/negotiation/v1).
 
 ## Messages
 
-Go negotiation acts use a flat structure:
-
 ```json
 {
-  "kind": "counteroffer",
-  "actId": "act_8f77f12b0805",
-  "sessionId": "sess_merchant-budget_6c18c13e",
+  "schema": "urn:agent-bazaar:negotiation:v1:counteroffer",
+  "actId": "act_6924f57cb599",
+  "sessionId": "sess_merchant-budget_8098ff54",
+  "inReplyTo": "act_ce6db6eece7a",
   "round": 2,
   "sequence": 2,
+  "timestamp": "2026-12-27T08:34:45.993785Z",
+  "expiresAt": "2026-12-27T09:34:45.993785Z",
   "sender": "merchant",
-  "inReplyTo": "act_d6dd423a22a6",
-  "terms": {
-    "dealType": "goods",
-    "sku": "WH-1000XM5",
-    "title": "Sony WH-1000XM5",
-    "quantity": 1,
-    "unitPriceCents": 7400,
-    "currency": "USD",
-    "warrantyMonths": 12,
-    "shippingDays": 5,
-    "returnsDays": 30
-  },
-  "commentary": "List $84.99 \u2192 counter $74.00 (floor $74.00) \u00b7 warranty 12 mo \u00b7 ship 5 d"
+  "payload": {
+    "terms": {
+      "currency": "USD",
+      "dealType": "goods",
+      "quantity": 1,
+      "returnsDays": 30,
+      "shippingDays": 5,
+      "sku": "WH-1000XM5",
+      "title": "Sony WH-1000XM5",
+      "unitPriceCents": 7400,
+      "warrantyMonths": 12
+    }
+  }
 }
 ```
 
 | Field | Description |
 | --- | --- |
-| `kind` | Act type: `offer`, `counteroffer`, `accept`, `reject`, or `withdraw` |
+| `schema` | `urn:agent-bazaar:negotiation:v1:` followed by the act type: `offer`, `counteroffer`, `accept`, `reject`, or `withdraw` |
 | `actId` | Unique identifier for the act |
 | `sessionId` | Identifier of the negotiation session |
 | `round` | Negotiation round, starting at 1 |
 | `sequence` | Position in the session, starting at 1 and increasing by 1 for every act |
+| `timestamp` | RFC 3339 time at which the act was created |
+| `expiresAt` | RFC 3339 expiration time; required for offers and counteroffers. The default lifetime is one hour. |
 | `sender` | `buyer` or `merchant` |
 | `inReplyTo` | Identifier of the latest offer or counteroffer; required for counteroffers, acceptances, and rejections |
-| `terms` | Goods terms; required for offers and counteroffers |
-| `commentary` | Optional natural-language commentary, which does not affect the negotiation or its hashes |
+| `payload.terms` | Goods terms; required for offers and counteroffers |
+| `payload.commentary` | Optional natural-language commentary, which does not affect the negotiation or its hashes |
 
-The Python implementation wraps acts in an envelope with a `schema` field and a `payload` object, as defined by the [JSON Schema files](../schemas/negotiation/v1). Both implementations use the same formats for goods terms and deal records.
+Agents validate incoming messages against these schemas and reject unknown fields. An offer expires at the time specified by `expiresAt`. An expired offer cannot be accepted or countered, but either party can still withdraw from the session.
+
+## Shopping trips
+
+The buyer negotiates separately with each merchant. Merchants respond with quotes, which are counteroffers. The buyer compares the quotes, accepts only the selected quote, and withdraws from the other sessions. A merchant's quote creates no agreement until the buyer accepts it.
 
 ## Act types
 
@@ -92,9 +99,14 @@ The default limit is 10 rounds; the Go engine creates sessions with a limit of 1
 | `maxShippingDays` | Optional maximum shipping time |
 | `expiresAt` | Optional RFC 3339 expiration time |
 | `allowedAgentId` | Optional identifier of the only buyer agent permitted to use the mandate |
-| `category` | Optional product category metadata |
+| `category` | Optional product category; the buyer considers only products in this category |
+| `maxTotalCents` | Optional maximum total price for the purchase |
+| `minReturnsDays` | Optional minimum return period |
+| `openingPriceCents` | Optional opening unit price offered by the buyer |
+| `requireApproval` | If `true`, every deal requires human approval |
+| `allowedMerchants` | Optional list of merchant identifiers the buyer may negotiate with |
 
-The engine checks expiration and the buyer agent when creating a negotiation. Human approval cannot override the mandate's hard limits.
+The engine checks expiration and the buyer agent when creating a negotiation and again before accepting a quote. Human approval cannot override the mandate's hard limits.
 
 ## Merchant policies
 
@@ -138,9 +150,9 @@ The record contains the accepted terms, the participants, the identifier of the 
 
 ### Hashing
 
-`transcriptHash` is the SHA-256 hash of the selected session's transcript ordered by sequence number. Each entry contains `actId`, `kind`, `sequence`, `round`, `sender`, `inReplyTo` (`null` if absent), and, when present, `terms`. Commentary is excluded.
+`transcriptHash` is the SHA-256 hash of the selected session's transcript ordered by sequence number. Each entry contains `actId`, `kind`, `sequence`, `round`, `sender`, `inReplyTo` (`null` if absent), and, when present, `terms` and `expiresAt`. Commentary is excluded.
 
-`recordHash` is the SHA-256 hash of the deal record with `recordHash` omitted.
+`recordHash` is the SHA-256 hash of the deal record with `recordHash` and `signatures` omitted.
 
 Both hashes use UTF-8 encoded JSON with object keys sorted, no insignificant whitespace, and non-ASCII characters escaped as Unicode sequences. In Python:
 
@@ -148,7 +160,22 @@ Both hashes use UTF-8 encoded JSON with object keys sorted, no insignificant whi
 json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 ```
 
-Verify a record with [`POST /v1/deals/verify`](http-api.md#verify-a-deal-record). The endpoint checks the record hash. To check the transcript, recompute its hash from the selected session. These hashes detect changes to a record; they are unsigned and do not authenticate either participant.
+Verify a record with [`POST /v1/deals/verify`](http-api.md#verify-a-deal-record). To check the transcript, recompute its hash from the selected session.
+
+### Signatures
+
+Go agents add an Ed25519 signature from both the buyer and the merchant in the `signatures` array. Each signature contains `party`, `agentId`, `algorithm`, `publicKey`, and `value`. Public keys and signatures are base64-encoded. The signed data is the canonical JSON of:
+
+```json
+{
+  "agentId": "buyer-demo-001",
+  "domain": "agent-bazaar:deal-signature:v1",
+  "party": "buyer",
+  "recordHash": "<record hash>"
+}
+```
+
+Verify both signatures offline with `agent-bazaar verify DEAL_FILE`. To establish who signed a record, compare the signing public keys with keys obtained from a trusted source.
 
 ## Session errors
 
@@ -161,4 +188,5 @@ Verify a record with [`POST /v1/deals/verify`](http-api.md#verify-a-deal-record)
 | `INVALID_REPLY` | The act does not reference the latest offer |
 | `INVALID_ACT` | Required terms are missing, or the SKU or currency changed |
 | `UNKNOWN_ACT` | The act type is unknown |
+| `OFFER_EXPIRED` | The offer or message has expired |
 | `MAX_ROUNDS` | A counteroffer exceeds the round limit |

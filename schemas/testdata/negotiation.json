@@ -1,0 +1,92 @@
+{
+  "transcript": [
+    {
+      "schema": "urn:agent-bazaar:negotiation:v1:offer",
+      "actId": "act_ce6db6eece7a",
+      "sessionId": "sess_merchant-budget_8098ff54",
+      "inReplyTo": null,
+      "round": 1,
+      "sequence": 1,
+      "timestamp": "2026-12-27T08:34:45.993785Z",
+      "expiresAt": "2026-12-27T09:34:45.993785Z",
+      "sender": "buyer",
+      "payload": {
+        "terms": {
+          "currency": "USD",
+          "dealType": "goods",
+          "quantity": 1,
+          "returnsDays": 30,
+          "shippingDays": 5,
+          "sku": "WH-1000XM5",
+          "title": "Sony WH-1000XM5",
+          "unitPriceCents": 7200,
+          "warrantyMonths": 12
+        }
+      }
+    },
+    {
+      "schema": "urn:agent-bazaar:negotiation:v1:counteroffer",
+      "actId": "act_6924f57cb599",
+      "sessionId": "sess_merchant-budget_8098ff54",
+      "inReplyTo": "act_ce6db6eece7a",
+      "round": 2,
+      "sequence": 2,
+      "timestamp": "2026-12-27T08:34:45.993785Z",
+      "expiresAt": "2026-12-27T09:34:45.993785Z",
+      "sender": "merchant",
+      "payload": {
+        "terms": {
+          "currency": "USD",
+          "dealType": "goods",
+          "quantity": 1,
+          "returnsDays": 30,
+          "shippingDays": 5,
+          "sku": "WH-1000XM5",
+          "title": "Sony WH-1000XM5",
+          "unitPriceCents": 7400,
+          "warrantyMonths": 12
+        }
+      }
+    },
+    {
+      "schema": "urn:agent-bazaar:negotiation:v1:accept",
+      "actId": "act_555fd099172a",
+      "sessionId": "sess_merchant-budget_8098ff54",
+      "inReplyTo": "act_6924f57cb599",
+      "round": 2,
+      "sequence": 3,
+      "timestamp": "2026-12-27T08:34:45.993785Z",
+      "sender": "buyer",
+      "payload": {}
+    }
+  ],
+  "deal": {
+    "schema": "urn:agent-bazaar:negotiation:v1:deal-record",
+    "sessionId": "sess_merchant-budget_8098ff54",
+    "contextId": "ctx_9bd16b2d709a",
+    "acceptedActId": "act_555fd099172a",
+    "terms": {
+      "dealType": "goods",
+      "sku": "WH-1000XM5",
+      "title": "Sony WH-1000XM5",
+      "quantity": 1,
+      "unitPriceCents": 7400,
+      "currency": "USD",
+      "warrantyMonths": 12,
+      "shippingDays": 5,
+      "returnsDays": 30
+    },
+    "parties": {
+      "buyer": {
+        "agentId": "buyer-demo-001"
+      },
+      "merchant": {
+        "agentId": "merchant-budget"
+      }
+    },
+    "transcriptHash": "1551110be34905e328213371c80aa29a20c2c75a8f1f74bd0310e44fdf40c4e5",
+    "recordHash": "0ba523e764e7476da1377b748b253094901fd3ae392eab90a254af2cbabd136f"
+  },
+  "buyerAgentId": "buyer-demo-001",
+  "merchantAgentId": "merchant-budget"
+}

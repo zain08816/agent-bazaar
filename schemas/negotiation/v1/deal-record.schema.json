@@ -35,25 +35,42 @@
     },
     "parties": {
       "type": "object",
-      "required": ["buyer", "merchant"],
+      "required": [
+        "buyer",
+        "merchant"
+      ],
       "additionalProperties": false,
       "properties": {
         "buyer": {
           "type": "object",
-          "required": ["agentId"],
+          "required": [
+            "agentId"
+          ],
           "additionalProperties": false,
           "properties": {
-            "agentId": { "type": "string", "minLength": 1 },
-            "endpoint": { "type": "string" }
+            "agentId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "endpoint": {
+              "type": "string"
+            }
           }
         },
         "merchant": {
           "type": "object",
-          "required": ["agentId"],
+          "required": [
+            "agentId"
+          ],
           "additionalProperties": false,
           "properties": {
-            "agentId": { "type": "string", "minLength": 1 },
-            "endpoint": { "type": "string" }
+            "agentId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "endpoint": {
+              "type": "string"
+            }
           }
         }
       }
@@ -65,6 +82,43 @@
     "recordHash": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
+    },
+    "signatures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "party",
+          "agentId",
+          "algorithm",
+          "publicKey",
+          "value"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "party": {
+            "enum": [
+              "buyer",
+              "merchant"
+            ]
+          },
+          "agentId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "algorithm": {
+            "const": "Ed25519"
+          },
+          "publicKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     }
   }
 }

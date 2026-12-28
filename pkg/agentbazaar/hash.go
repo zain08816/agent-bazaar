@@ -46,6 +46,9 @@ func ActFingerprint(act Act) map[string]any {
 	if act.Terms != nil {
 		body["terms"] = TermsToWire(*act.Terms)
 	}
+	if act.ExpiresAt != "" {
+		body["expiresAt"] = act.ExpiresAt
+	}
 	return body
 }
 

@@ -74,3 +74,25 @@ jobs:
         run: npm run lint
       - name: Build
         run: npm run build
+
+  docker:
+    name: Docker Compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start services
+        run: docker compose up --build -d --wait
+      - name: Negotiate between services
+        run: |
+          for i in $(seq 1 30); do
+            count=$(curl -fsS http://127.0.0.1:8090/v1/directory/merchants | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["merchants"]))')
+            if [ "$count" = "3" ]; then break; fi
+            sleep 1
+          done
+          test "$count" = "3"
+          docker compose exec -T buyer sh -c 'AGENT_BAZAAR_API_KEY=$(cat /run/agent-bazaar/admin) AGENT_BAZAAR_API_KEY_FILE= agent-bazaar buy --server http://127.0.0.1:8080 --mandate /app/examples/mandate.json --approve --json'
+      - name: Show logs and stop services
+        if: always()
+        run: |
+          docker compose logs --no-color
+          docker compose down --volumes

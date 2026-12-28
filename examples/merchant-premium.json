@@ -1,0 +1,43 @@
+{
+  "agentId": "merchant-premium",
+  "name": "Premium Audio Co",
+  "style": "premium",
+  "concessionCents": 250,
+  "offerTtlSeconds": 3600,
+  "products": [
+    {
+      "sku": "WH-1000XM5",
+      "title": "Sony WH-1000XM5",
+      "listUnitPriceCents": 8999,
+      "floorUnitPriceCents": 8200,
+      "currency": "USD",
+      "defaultWarrantyMonths": 12,
+      "defaultShippingDays": 2,
+      "defaultReturnsDays": 30,
+      "maxWarrantyMonths": 36,
+      "minShippingDays": 1,
+      "category": "audio",
+      "stock": 20,
+      "tags": [
+        "audio"
+      ]
+    },
+    {
+      "sku": "BOOK-GO",
+      "title": "The Go Programming Language",
+      "listUnitPriceCents": 4500,
+      "floorUnitPriceCents": 3200,
+      "currency": "USD",
+      "defaultWarrantyMonths": 0,
+      "defaultShippingDays": 2,
+      "defaultReturnsDays": 30,
+      "maxWarrantyMonths": 36,
+      "minShippingDays": 1,
+      "category": "books",
+      "stock": 15,
+      "tags": [
+        "books"
+      ]
+    }
+  ]
+}

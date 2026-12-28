@@ -54,38 +54,76 @@ class BuyerAgent:
     ) -> ShoppingTripResult:
         context_id = f"ctx-{uuid4()}"
         self.timeline = []
-        deals: list[tuple[str, DealRecord]] = []
-
+        quotes: list[tuple[MerchantAgent, str, GoodsTerms]] = []
+        opened: list[tuple[MerchantAgent, str]] = []
         for merchant in merchants:
-            deal = self._negotiate_one(
-                mandate,
-                merchant,
-                context_id=context_id,
-                opening_price_cents=opening_price_cents,
+            session_id = f"task-{uuid4()}"
+            opened.append((merchant, session_id))
+            terms = self._negotiate_one(
+                mandate, merchant, session_id, context_id, opening_price_cents
             )
-            if deal is not None:
-                deals.append((merchant.persona.name, deal))
+            if terms is not None and mandate.allows(terms):
+                quotes.append((merchant, session_id, terms))
 
-        winner_pair = self._pick_winner(mandate, deals)
+        def key(item: tuple[MerchantAgent, str, GoodsTerms]):
+            terms = item[2]
+            return (
+                terms.unit_price_cents,
+                -(terms.warranty_months or 0),
+                terms.shipping_days if terms.shipping_days is not None else 10**9,
+            )
+
+        winner = None
+        winner_name = None
+        winner_session = None
+        for merchant, session_id, _ in sorted(quotes, key=key):
+            session = merchant.sessions[session_id].session
+            accept = make_act(
+                kind="accept",
+                session_id=session_id,
+                sequence=session.sequence + 1,
+                round=session.round,
+                sender="buyer",
+                in_reply_to=session.latest_offer_act_id,
+            )
+            winner = self._exchange(merchant.persona, merchant, session_id, context_id, accept)
+            if winner is not None:
+                winner_name = merchant.persona.name
+                winner_session = session_id
+                break
+
+        for merchant, session_id in opened:
+            if session_id == winner_session:
+                continue
+            neg = merchant.sessions.get(session_id)
+            if neg and neg.session.state in {SessionState.ACTIVE, SessionState.NEGOTIATING}:
+                withdraw = make_act(
+                    kind="withdraw",
+                    session_id=session_id,
+                    sequence=neg.session.sequence + 1,
+                    round=neg.session.round,
+                    sender="buyer",
+                )
+                self._exchange(merchant.persona, merchant, session_id, context_id, withdraw)
+
         return ShoppingTripResult(
             context_id=context_id,
             mandate=mandate,
-            timeline=list(self.timeline),
-            deals=[d for _, d in deals],
-            winner=winner_pair[1] if winner_pair else None,
-            winner_merchant_name=winner_pair[0] if winner_pair else None,
+            timeline=self.timeline,
+            deals=[winner] if winner is not None else [],
+            winner=winner,
+            winner_merchant_name=winner_name,
         )
 
     def _negotiate_one(
         self,
         mandate: BuyerMandate,
         merchant: MerchantAgent,
-        *,
+        session_id: str,
         context_id: str,
         opening_price_cents: int | None,
-    ) -> DealRecord | None:
+    ) -> GoodsTerms | None:
         persona = merchant.persona
-        session_id = f"task-{uuid4()}"
         merchant.start_session(session_id, context_id, self.agent_id)
 
         open_price = opening_price_cents
@@ -113,9 +151,7 @@ class BuyerAgent:
             sender="buyer",
             terms=opening_terms,
         )
-        deal = self._exchange(persona, merchant, session_id, context_id, offer)
-        if deal:
-            return deal
+        self._exchange(persona, merchant, session_id, context_id, offer)
 
         for _ in range(self.max_rounds_per_merchant):
             remote = merchant.sessions[session_id].session
@@ -129,10 +165,10 @@ class BuyerAgent:
                 break
 
             response = self._buyer_decide(mandate, persona, remote, latest)
-            deal = self._exchange(persona, merchant, session_id, context_id, response)
-            if deal:
-                return deal
-            if response.kind in {"withdraw"}:
+            if response.kind == "accept":
+                return latest
+            self._exchange(persona, merchant, session_id, context_id, response)
+            if response.kind == "withdraw":
                 break
 
         return None

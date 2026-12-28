@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Go 1.22 or later
+- Go 1.24 or later
 - Node.js 22.12 or later, for the web app
 
 Run the following commands from the repository root unless stated otherwise.
@@ -49,7 +49,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173/demo. The Vite development server proxies `/v1` requests to port 8080.
+Open http://localhost:5173/demo for the demo or http://localhost:5173/manage to manage merchants, mandates, and deals. The Vite development server proxies `/v1` requests to port 8080.
 
 To serve the built web app directly from the Go server:
 
@@ -62,6 +62,10 @@ go run ./cmd/agent-bazaar serve --static apps/web/dist
 ```
 
 Open http://127.0.0.1:8080.
+
+## Persistent data and independent agents
+
+Pass `--db data/agent-bazaar.db` to `serve` to keep data across restarts. See [Running independent agents](deployment.md) to run separate services or use Docker Compose.
 
 ## HTTP example
 

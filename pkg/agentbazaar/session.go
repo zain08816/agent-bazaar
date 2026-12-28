@@ -12,6 +12,17 @@ func (s *NegotiationSession) Apply(act Act) error {
 }
 
 func (s *NegotiationSession) apply(act Act) error {
+	if act.SessionID != "" && act.SessionID != s.SessionID {
+		return &APIError{Code: ErrInvalidAct, Message: "Act belongs to a different session"}
+	}
+	if act.Sender != PartyBuyer && act.Sender != PartyMerchant {
+		return &APIError{Code: ErrInvalidAct, Message: "Sender must be buyer or merchant"}
+	}
+	for _, previous := range s.Transcript {
+		if act.ActID != "" && previous.ActID == act.ActID {
+			return &APIError{Code: ErrInvalidAct, Message: "Duplicate actId"}
+		}
+	}
 	switch s.State {
 	case StateCompleted, StateRejected, StateWithdrawn, StateExpired, StateDeclined:
 		return &APIError{Code: ErrSessionTerminal, Message: "Session is " + string(s.State)}

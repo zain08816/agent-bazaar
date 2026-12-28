@@ -70,14 +70,8 @@ class MerchantNegotiation:
             counter = counter_terms(self.persona, latest_terms)
             seq = self.session.sequence + 1
             if counter is None:
-                return make_act(
-                    kind="accept",
-                    session_id=self.session.session_id,
-                    sequence=seq,
-                    round=self.session.round,
-                    sender="merchant",
-                    in_reply_to=self.session.latest_offer_act_id,
-                )
+                # Confirm the buyer's terms with a quote; the buyer makes the final acceptance.
+                counter = latest_terms
             return make_act(
                 kind="counteroffer",
                 session_id=self.session.session_id,
@@ -189,10 +183,14 @@ class MerchantAgent:
         return neg
 
     def handle(self, session_id: str, act: NegotiationAct, *, context_id: str, buyer_agent_id: str) -> list[dict]:
-        neg = self.sessions.get(session_id)
-        if neg is None:
-            neg = self.start_session(session_id, context_id, buyer_agent_id)
         try:
+            if act.sender != "buyer":
+                raise ProtocolError("NOT_YOUR_TURN", "Merchant service accepts buyer acts")
+            neg = self.sessions.get(session_id)
+            if neg is None:
+                neg = self.start_session(session_id, context_id, buyer_agent_id)
+            elif neg.context_id != context_id or neg.session.buyer_agent_id != buyer_agent_id:
+                raise ProtocolError("INVALID_ACT", "Session belongs to a different buyer or context")
             return neg.handle_buyer_act(act)
         except ProtocolError as exc:
             return [{"type": "error", "code": exc.code, "message": str(exc)}]

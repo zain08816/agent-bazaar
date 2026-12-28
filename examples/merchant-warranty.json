@@ -1,0 +1,43 @@
+{
+  "agentId": "merchant-warranty",
+  "name": "Warranty Plus Shop",
+  "style": "warranty",
+  "concessionCents": 180,
+  "offerTtlSeconds": 3600,
+  "products": [
+    {
+      "sku": "WH-1000XM5",
+      "title": "Sony WH-1000XM5",
+      "listUnitPriceCents": 8799,
+      "floorUnitPriceCents": 7600,
+      "currency": "USD",
+      "defaultWarrantyMonths": 24,
+      "defaultShippingDays": 4,
+      "defaultReturnsDays": 30,
+      "maxWarrantyMonths": 36,
+      "minShippingDays": 1,
+      "category": "audio",
+      "stock": 10,
+      "tags": [
+        "audio"
+      ]
+    },
+    {
+      "sku": "BOOK-GO",
+      "title": "The Go Programming Language",
+      "listUnitPriceCents": 4400,
+      "floorUnitPriceCents": 3100,
+      "currency": "USD",
+      "defaultWarrantyMonths": 0,
+      "defaultShippingDays": 3,
+      "defaultReturnsDays": 30,
+      "maxWarrantyMonths": 36,
+      "minShippingDays": 1,
+      "category": "books",
+      "stock": 12,
+      "tags": [
+        "books"
+      ]
+    }
+  ]
+}

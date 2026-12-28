@@ -48,7 +48,7 @@ Example offer:
 | `round` | Negotiation round, starting at 1 |
 | `sequence` | Position in the session, starting at 1 and increasing by 1 for every act |
 | `timestamp` | Time the message was serialized, in ISO 8601 format |
-| `expiresAt` | Expiration time included with offers and counteroffers. The serializer defaults to one hour after the timestamp. |
+| `expiresAt` | Expiration time included with offers and counteroffers. The serializer defaults to one hour after the timestamp. Expired offers cannot be accepted or countered. |
 | `sender` | `buyer` or `merchant`. The parser also accepts a default sender supplied by the caller. |
 | `payload` | Act-specific content. Offers and counteroffers contain `terms`. |
 
@@ -77,7 +77,7 @@ Agents may attach natural-language commentary to an event. Only the structured a
 | `warrantyMonths` | No | Warranty period in months |
 | `shippingDays` | No | Shipping time in days |
 | `returnsDays` | No | Return period in days |
-| `notes` | No | Non-binding notes defined by the schema; omitted by the Python serializer |
+| `notes` | No | Non-binding notes |
 
 The first offer establishes the session's SKU and currency. Later offers must use the same values.
 
@@ -87,7 +87,7 @@ A session starts in `active` and moves to `negotiating` after the opening offer.
 
 The default limit is 10 rounds. Each counteroffer increases the round by one. A counteroffer beyond the limit raises an error.
 
-`completed`, `rejected`, `withdrawn`, and `expired` are terminal states. The current state machine reserves `expired` but does not enforce message timestamps or expiration times. Numeric and other field constraints are defined in the JSON Schema files; the state machine does not automatically validate incoming messages against those files. An invalid act that raises a protocol error leaves the session unchanged.
+`completed`, `rejected`, `withdrawn`, and `expired` are terminal states. The wire parser validates incoming messages against the JSON Schema files, and the state machine rejects expired offers. An invalid act that raises a protocol error leaves the session unchanged.
 
 ## Buyer mandates and merchant policies
 
@@ -129,7 +129,7 @@ The `terms` object contains the accepted goods terms. Party endpoints are option
 
 ### Hashing
 
-`transcriptHash` is the SHA-256 hash of the transcript ordered by sequence number. Each transcript entry contains `actId`, `kind`, `sequence`, `round`, `sender`, `inReplyTo`, and, when present, `terms`.
+`transcriptHash` is the SHA-256 hash of the transcript ordered by sequence number. Each transcript entry contains `actId`, `kind`, `sequence`, `round`, `sender`, `inReplyTo`, and, when present, `terms` and `expiresAt`.
 
 `recordHash` is the SHA-256 hash of the deal record with `recordHash` omitted.
 
@@ -152,6 +152,7 @@ The same transcript, participants, and context produce the same hashes. These ha
 | `INVALID_REPLY` | The act does not reference the latest offer |
 | `INVALID_ACT` | Required terms are missing, or the SKU or currency changed |
 | `UNKNOWN_ACT` | The act type is unknown |
+| `OFFER_EXPIRED` | The offer or message has expired |
 | `MAX_ROUNDS` | A counteroffer exceeds the round limit |
 | `MANDATE_EXCEEDED` | Terms violate the buyer mandate |
 | `POLICY_VIOLATION` | Terms violate the merchant policy |

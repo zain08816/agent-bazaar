@@ -93,6 +93,11 @@ type Mandate struct {
 	ExpiresAt           *time.Time `json:"expiresAt,omitempty"`
 	AllowedAgentID      string     `json:"allowedAgentId,omitempty"`
 	Category            string     `json:"category,omitempty"`
+	MaxTotalCents       int        `json:"maxTotalCents,omitempty"`
+	MinReturnsDays      int        `json:"minReturnsDays,omitempty"`
+	OpeningPriceCents   int        `json:"openingPriceCents,omitempty"`
+	RequireApproval     bool       `json:"requireApproval,omitempty"`
+	AllowedMerchants    []string   `json:"allowedMerchants,omitempty"`
 }
 
 // MerchantPolicy is a merchant's transparent pricing and term levers.
@@ -122,6 +127,8 @@ type Act struct {
 	InReplyTo  *string     `json:"inReplyTo,omitempty"`
 	Terms      *GoodsTerms `json:"terms,omitempty"`
 	Commentary string      `json:"commentary,omitempty"`
+	Timestamp  string      `json:"timestamp,omitempty"`
+	ExpiresAt  string      `json:"expiresAt,omitempty"`
 }
 
 // NegotiationSession is one bilateral buyer↔merchant negotiation.
@@ -152,6 +159,7 @@ type DealRecord struct {
 	Parties        DealParties `json:"parties"`
 	TranscriptHash string      `json:"transcriptHash"`
 	RecordHash     string      `json:"recordHash"`
+	Signatures     []Signature `json:"signatures,omitempty"`
 }
 
 // DealParties identifies the buyer and merchant in a deal.

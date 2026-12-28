@@ -102,4 +102,4 @@ When a negotiation is accepted, the merchant creates a deal record containing th
 
 ## Relationship to A2A
 
-The protocol uses concepts from [A2A](https://a2a-protocol.org/): a negotiation corresponds to a task, a shopping trip corresponds to a context, and structured acts can be carried as message data parts. The current CLI exchanges acts through direct Python calls, and the merchant HTTP service uses its own JSON request format. A full A2A transport is planned for the Go implementation; see the [roadmap](../roadmap.md).
+The protocol uses concepts from [A2A](https://a2a-protocol.org/): a negotiation corresponds to a task, a shopping trip corresponds to a context, and structured acts can be carried as message data parts. The current CLI exchanges acts through direct Python calls, and the merchant HTTP service uses its own JSON request format. The Go implementation provides A2A transport between independent agents; see the [Go architecture](../architecture.md).
